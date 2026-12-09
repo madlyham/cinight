@@ -78,6 +78,97 @@
     );
   }
 
+  const chatQueue = [];
+  let chatBusy = false;
+
+  function updateQueueBadge() {
+    const badge = document.getElementById("chat-queue-badge");
+    if (!badge) return;
+    if (chatQueue.length > 0) {
+      badge.textContent = chatQueue.length + " queued";
+      badge.hidden = false;
+    } else {
+      badge.textContent = "";
+      badge.hidden = true;
+    }
+  }
+
+  function buildReceiptHtml(receipts) {
+    if (!receipts || !receipts.length) return "";
+    const pills = receipts
+      .map((r) => {
+        if (r.outcome === "logged") {
+          return '<span class="badge badge-green">✓ Logged: ' + escapeHtml(r.title) + " (" + escapeHtml(r.sentiment) + ", " + escapeHtml(r.score) + "/10)</span>";
+        }
+        if (r.outcome === "saved" && r.rating) {
+          return '<span class="badge badge-green">✓ Rated: ' + escapeHtml(r.rating.title) + " (" + escapeHtml(r.rating.score) + "/10)</span>";
+        }
+        if (r.outcome === "rule_saved" && r.rule) {
+          return '<span class="badge badge-amber">✓ Rubric: ' + escapeHtml(r.rule.label) + " (" + escapeHtml(r.rule.weight) + ")</span>";
+        }
+        if (r.outcome === "pending_approval" || r.outcome === "waiting_for_finale") {
+          return '<span class="badge badge-amber">✓ Request: ' + escapeHtml(r.title) + " (" + escapeHtml(r.outcome) + ")</span>";
+        }
+        return "";
+      })
+      .filter(Boolean)
+      .join("");
+    return pills ? '<div class="receipt-strip">' + pills + "</div>" : "";
+  }
+
+  function createThinkingBubble() {
+    const el = document.createElement("div");
+    el.className = "msg msg-assistant msg-thinking";
+    el.setAttribute("aria-live", "polite");
+    el.setAttribute("aria-label", "Cinight is thinking");
+    el.innerHTML = '<span class="typing-dots"><span></span><span></span><span></span></span>';
+    return el;
+  }
+
+  async function drainChatQueue(box) {
+    if (chatBusy) return;
+    chatBusy = true;
+    try {
+      while (chatQueue.length > 0) {
+        const item = chatQueue.shift();
+        updateQueueBadge();
+
+        item.userDiv.classList.remove("msg-queued");
+        if (item.pill) item.pill.remove();
+
+        const thinkingDiv = createThinkingBubble();
+        item.userDiv.insertAdjacentElement("afterend", thinkingDiv);
+        box.scrollTop = box.scrollHeight;
+
+        try {
+          const res = await window.cinightApi("/api/chat/message", "POST", { message: item.text });
+          const botDiv = document.createElement("div");
+          botDiv.className = "msg msg-assistant";
+          botDiv.innerHTML = (res.reply_html || "") + buildReceiptHtml(res.receipts);
+          thinkingDiv.replaceWith(botDiv);
+          const qEl = document.getElementById("chat-quota");
+          if (qEl && res.chat_remaining !== undefined) {
+            qEl.textContent = res.chat_remaining + " msgs left today";
+          }
+        } catch (err) {
+          const errDiv = document.createElement("div");
+          errDiv.className = "msg msg-assistant";
+          errDiv.innerHTML = '<span class="badge badge-red">Error</span> ' + escapeHtml(err.message);
+          thinkingDiv.replaceWith(errDiv);
+        }
+        box.scrollTop = box.scrollHeight;
+      }
+    } finally {
+      chatBusy = false;
+      updateQueueBadge();
+    }
+  }
+
+  window.addEventListener("DOMContentLoaded", function () {
+    const box = document.getElementById("chat-box");
+    if (box) box.scrollTop = box.scrollHeight;
+  });
+
   document.addEventListener("submit", async function (e) {
     const form = e.target;
     if (form.id === "login-form") {
@@ -104,47 +195,23 @@
       const text = inp.value.trim();
       if (!text) return;
       inp.value = "";
+
       const userDiv = document.createElement("div");
-      userDiv.className = "msg msg-user";
+      userDiv.className = chatBusy ? "msg msg-user msg-queued" : "msg msg-user";
       userDiv.textContent = text;
+      let pill = null;
+      if (chatBusy) {
+        pill = document.createElement("span");
+        pill.className = "queued-pill";
+        pill.textContent = "Queued";
+        userDiv.appendChild(pill);
+      }
       box.appendChild(userDiv);
       box.scrollTop = box.scrollHeight;
-      try {
-        const res = await window.cinightApi("/api/chat/message", "POST", { message: text });
-        const botDiv = document.createElement("div");
-        botDiv.className = "msg msg-assistant";
-        let receiptHtml = "";
-        if (res.receipts && res.receipts.length) {
-          const pills = res.receipts
-            .map((r) => {
-              if (r.outcome === "logged") {
-                return '<span class="badge badge-green">✓ Logged: ' + escapeHtml(r.title) + " (" + escapeHtml(r.sentiment) + ", " + escapeHtml(r.score) + "/10)</span>";
-              }
-              if (r.outcome === "saved" && r.rating) {
-                return '<span class="badge badge-green">✓ Rated: ' + escapeHtml(r.rating.title) + " (" + escapeHtml(r.rating.score) + "/10)</span>";
-              }
-              if (r.outcome === "rule_saved" && r.rule) {
-                return '<span class="badge badge-amber">✓ Rubric: ' + escapeHtml(r.rule.label) + " (" + escapeHtml(r.rule.weight) + ")</span>";
-              }
-              if (r.outcome === "pending_approval" || r.outcome === "waiting_for_finale") {
-                return '<span class="badge badge-amber">✓ Request: ' + escapeHtml(r.title) + " (" + escapeHtml(r.outcome) + ")</span>";
-              }
-              return "";
-            })
-            .filter(Boolean)
-            .join("");
-          if (pills) receiptHtml = '<div class="receipt-strip">' + pills + "</div>";
-        }
-        botDiv.innerHTML = (res.reply_html || "") + receiptHtml;
-        box.appendChild(botDiv);
-        const qEl = document.getElementById("chat-quota");
-        if (qEl && res.chat_remaining !== undefined) {
-          qEl.textContent = res.chat_remaining + " msgs left today";
-        }
-        box.scrollTop = box.scrollHeight;
-      } catch (err) {
-        alert(err.message);
-      }
+
+      chatQueue.push({ text: text, userDiv: userDiv, pill: pill });
+      updateQueueBadge();
+      drainChatQueue(box);
       return;
     }
 
@@ -274,6 +341,8 @@
         });
         window.location.reload();
       } else if (action === "clear-chat") {
+        chatQueue.length = 0;
+        updateQueueBadge();
         await window.cinightApi("/api/chat/clear", "POST");
         window.location.reload();
       } else if (action === "add-manual-watch") {

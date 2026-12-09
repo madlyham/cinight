@@ -39,3 +39,15 @@ async def test_all_html_pages_render_cleanly_with_csp_and_no_inline_js(client):
         if route == "/":
             assert "hub-layout" in html
             assert "hub-sidebar" in html
+
+
+async def test_chat_queue_and_thinking_dots_assets(client):
+    css = await client.get("/static/app.css")
+    js = await client.get("/static/ui.js")
+    assert css.status_code == 200
+    assert js.status_code == 200
+    assert "typing-dots" in css.text
+    assert "cinightDotBounce" in css.text
+    assert "chatQueue" in js.text
+    assert "msg-thinking" in js.text
+    assert "typing-dots" in js.text
