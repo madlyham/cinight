@@ -78,7 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             cfg.sonarr_root_folder,
             http_client,
         )
-        gemini = GeminiClient(cfg.gemini_api_key, cfg.gemini_model)
+        gemini = GeminiClient(cfg.gemini_api_key, cfg.gemini_model, fallback_model=cfg.gemini_fallback_model)
 
         taste_service = TasteService(db)
         rating_service = RatingService(db, tmdb)

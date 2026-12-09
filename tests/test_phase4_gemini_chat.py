@@ -262,3 +262,64 @@ async def test_chat_log_watched_outside_jellyfin_and_update_taste_rule(client, a
     assert ("Breaking Bad", 1, 9) in keys
     assert ("Breaking Bad", 2, 9) in keys
 
+
+@respx.mock
+async def test_chat_handles_gemini_503_gracefully_without_500_or_quota_loss(client, app):
+    from cinight.clients.gemini import GeminiTemporaryError
+
+    respx.post("http://jellyfin.test:8096/Users/AuthenticateByName").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "User": {"Id": "jf-root", "Name": "root", "Policy": {"IsAdministrator": True}},
+                "AccessToken": "tok-root",
+            },
+        )
+    )
+    respx.post("http://jellyfin.test:8096/Sessions/Logout").mock(return_value=httpx.Response(204))
+
+    r_l = await client.post(
+        "/api/auth/login",
+        json={"username": "root", "password": "pw"},
+        headers={"Origin": "http://lacave:8088"},
+    )
+    hdr = {"X-CSRF-Token": r_l.json()["csrf_token"], "Origin": "http://lacave:8088"}
+
+    async def fake_503(system_prompt, messages, tool_executor):
+        raise GeminiTemporaryError("503 UNAVAILABLE high demand")
+
+    app.state.gemini_client.run_turn = fake_503
+    r = await client.post("/api/chat/message", json={"message": "recommend a movie"}, headers=hdr)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["chat_remaining"] == 25
+    assert "busy" in body["reply_html"].lower() or "demand" in body["reply_html"].lower()
+
+
+async def test_gemini_client_falls_back_to_lite_model_on_503():
+    from cinight.clients.gemini import GeminiClient
+
+    gc = GeminiClient("fake-key", "gemini-2.5-flash", fallback_model="gemini-2.5-flash-lite")
+    models_tried = []
+
+    class FakeAPIError(Exception):
+        def __init__(self, code):
+            self.code = code
+
+    class FakeModels:
+        def generate_content(self, *, model, contents, config):
+            models_tried.append(model)
+            if model == "gemini-2.5-flash":
+                raise FakeAPIError(503)
+            return "OK_FROM_FALLBACK"
+
+    class FakeClient:
+        models = FakeModels()
+
+    class FakeErrors:
+        APIError = FakeAPIError
+
+    res = await gc._call_with_retry_and_fallback(FakeClient(), [], None, FakeErrors)
+    assert res == "OK_FROM_FALLBACK"
+    assert models_tried == ["gemini-2.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+

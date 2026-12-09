@@ -7,7 +7,12 @@ from typing import Any
 
 from cinight.auth import CurrentUser
 from cinight.clients.dtdd import STARTER_DDD_PRESETS
-from cinight.clients.gemini import GeminiClient, GeminiRateLimitError, sanitize_markdown_to_html
+from cinight.clients.gemini import (
+    GeminiClient,
+    GeminiRateLimitError,
+    GeminiTemporaryError,
+    sanitize_markdown_to_html,
+)
 from cinight.clients.tmdb import TMDBClient
 from cinight.config import Settings, utc_now_iso
 from cinight.db import Database
@@ -390,6 +395,15 @@ class ChatService:
                 return {
                     "reply_html": sanitize_markdown_to_html(
                         "Movie Night Partner is taking a quick break (free-tier rate limit). Your Vault, Taste Map, Series Radar, and Requests still work normally!"
+                    ),
+                    "receipts": [],
+                    "chat_remaining": remaining,
+                }
+            except GeminiTemporaryError:
+                remaining = await self._refund_quota(user.id)
+                return {
+                    "reply_html": sanitize_markdown_to_html(
+                        "Google AI Studio is temporarily busy with high demand — your daily quota was not charged. Try sending that again in a few seconds!"
                     ),
                     "receipts": [],
                     "chat_remaining": remaining,

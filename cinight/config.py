@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     # External free APIs
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    gemini_fallback_model: str = "gemini-2.5-flash-lite"
     tmdb_api_read_token: str = ""
     dtdd_api_key: str = ""
 

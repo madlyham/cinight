@@ -12,6 +12,10 @@ class GeminiRateLimitError(RuntimeError):
     pass
 
 
+class GeminiTemporaryError(RuntimeError):
+    pass
+
+
 @dataclass
 class FakeGeminiResult:
     text: str
@@ -162,9 +166,10 @@ def sanitize_markdown_to_html(text: str) -> str:
 
 
 class GeminiClient:
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(self, api_key: str, model: str, fallback_model: str = "gemini-2.5-flash-lite") -> None:
         self.api_key = api_key.strip()
         self.model = model
+        self.fallback_model = (fallback_model or "").strip()
 
     async def run_turn(
         self,
@@ -200,7 +205,7 @@ class GeminiClient:
         total_tool_calls = 0
 
         for _round in range(3):
-            response = await self._call_with_429_retry(client, contents, config, genai_errors)
+            response = await self._call_with_retry_and_fallback(client, contents, config, genai_errors)
             cand = (response.candidates or [None])[0]
             if not cand or not cand.content or not cand.content.parts:
                 return FakeGeminiResult(text="I hit a blank response — try rephrasing that!", receipts=receipts)
@@ -229,21 +234,34 @@ class GeminiClient:
 
         return FakeGeminiResult(text="Finished processing your request.", receipts=receipts)
 
-    async def _call_with_429_retry(self, client: Any, contents: Any, config: Any, genai_errors: Any) -> Any:
-        for attempt in range(2):
-            try:
-                return await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=self.model,
-                    contents=contents,
-                    config=config,
-                )
-            except genai_errors.APIError as exc:
-                code = getattr(exc, "code", None)
-                if code == 429:
-                    if attempt == 0:
-                        await asyncio.sleep(1.5)
-                        continue
-                    raise GeminiRateLimitError("Gemini free-tier rate limit reached") from exc
-                raise
-        raise GeminiRateLimitError("Gemini rate limit reached")
+    async def _call_with_retry_and_fallback(self, client: Any, contents: Any, config: Any, genai_errors: Any) -> Any:
+        models_to_try = [self.model]
+        if self.fallback_model and self.fallback_model != self.model:
+            models_to_try.append(self.fallback_model)
+
+        last_code: int | None = None
+        last_exc: Exception | None = None
+        for idx, model_name in enumerate(models_to_try):
+            max_attempts = 2 if idx == 0 else 1
+            for attempt in range(max_attempts):
+                try:
+                    return await asyncio.to_thread(
+                        client.models.generate_content,
+                        model=model_name,
+                        contents=contents,
+                        config=config,
+                    )
+                except genai_errors.APIError as exc:
+                    code = getattr(exc, "code", None)
+                    last_code = code
+                    last_exc = exc
+                    if code in (429, 500, 502, 503, 504):
+                        if attempt + 1 < max_attempts:
+                            await asyncio.sleep(1.5)
+                            continue
+                        break
+                    raise
+
+        if last_code == 429:
+            raise GeminiRateLimitError("Gemini free-tier rate limit reached") from last_exc
+        raise GeminiTemporaryError(f"Gemini temporarily unavailable (HTTP {last_code})") from last_exc
