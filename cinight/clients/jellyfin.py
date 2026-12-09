@@ -25,14 +25,17 @@ class JellyfinClient:
         self.http = http
 
     def _service_headers(self) -> dict[str, str]:
-        return {"X-Emby-Token": self.api_key, "Accept": "application/json"}
+        return {
+            "Authorization": f'MediaBrowser Token="{self.api_key}"',
+            "Accept": "application/json",
+        }
 
     async def authenticate_user(self, username: str, password: str) -> dict[str, Any]:
         try:
             resp = await self.http.post(
                 f"{self.base_url}/Users/AuthenticateByName",
                 json={"Username": username, "Pw": password},
-                headers={"X-Emby-Authorization": EMBY_AUTH_HEADER, "Accept": "application/json"},
+                headers={"Authorization": EMBY_AUTH_HEADER, "Accept": "application/json"},
                 timeout=10.0,
             )
         except httpx.HTTPError as exc:
@@ -51,7 +54,7 @@ class JellyfinClient:
             try:
                 await self.http.post(
                     f"{self.base_url}/Sessions/Logout",
-                    headers={"X-Emby-Token": temp_token},
+                    headers={"Authorization": f'MediaBrowser Token="{temp_token}"'},
                     timeout=5.0,
                 )
             except httpx.HTTPError:

@@ -429,3 +429,31 @@ async def test_jellyfin_sync_series_mapping_skips_specials_survives_deletes_and_
         ).fetchone()
     assert m_row[0] == 0
     assert cnt[0] == 2
+
+
+@respx.mock
+async def test_jellyfin_client_sends_modern_authorization_headers(app):
+    """Jellyfin 11+/12+ requires Authorization: MediaBrowser ... instead of legacy X-Emby-* headers."""
+    auth_route = respx.post("http://jellyfin.test:8096/Users/AuthenticateByName").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "User": {"Id": "jf-1", "Name": "root", "Policy": {"IsAdministrator": True}},
+                "AccessToken": "tok-abc",
+            },
+        )
+    )
+    logout_route = respx.post("http://jellyfin.test:8096/Sessions/Logout").mock(return_value=httpx.Response(204))
+    users_route = respx.get("http://jellyfin.test:8096/Users").mock(return_value=httpx.Response(200, json=[]))
+
+    jf = app.state.jellyfin_client
+    await jf.authenticate_user("root", "pw")
+    await jf.list_users()
+
+    auth_hdr = auth_route.calls[0].request.headers.get("authorization", "")
+    assert auth_hdr.startswith('MediaBrowser Client="Cinight"')
+    logout_hdr = logout_route.calls[0].request.headers.get("authorization", "")
+    assert logout_hdr == 'MediaBrowser Token="tok-abc"'
+    users_hdr = users_route.calls[0].request.headers.get("authorization", "")
+    assert users_hdr == 'MediaBrowser Token="test-jf-key"'
+
