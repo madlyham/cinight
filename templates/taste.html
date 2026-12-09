@@ -106,7 +106,7 @@
     <div style="margin-bottom:0.75rem; padding-bottom:0.5rem; border-bottom:1px solid var(--border);">
       <strong>{{ fr.collection_name }}</strong>
       <div class="row" style="margin-top:0.35rem;">
-        {% for it in fr.items %}
+        {% for it in fr["items"] %}
         <span class="badge {{ 'badge-green' if it.score >= 8 else ('badge-red' if it.score <= 4 else 'badge-amber') }}">
           {{ it.title }} ({{ it.release_year }}): {{ it.score }}/10
         </span>
