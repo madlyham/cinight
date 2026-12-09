@@ -144,7 +144,15 @@
           const res = await window.cinightApi("/api/chat/message", "POST", { message: item.text });
           const botDiv = document.createElement("div");
           botDiv.className = "msg msg-assistant";
-          botDiv.innerHTML = (res.reply_html || "") + buildReceiptHtml(res.receipts);
+          const providerTag =
+            res.provider && res.model
+              ? '<div class="muted" style="font-size:0.74rem; margin-top:0.35rem;">via ' +
+                escapeHtml(res.provider) +
+                " · " +
+                escapeHtml(res.model) +
+                "</div>"
+              : "";
+          botDiv.innerHTML = (res.reply_html || "") + buildReceiptHtml(res.receipts) + providerTag;
           thinkingDiv.replaceWith(botDiv);
           const qEl = document.getElementById("chat-quota");
           if (qEl && res.chat_remaining !== undefined) {

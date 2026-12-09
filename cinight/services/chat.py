@@ -403,7 +403,7 @@ class ChatService:
                 remaining = await self._refund_quota(user.id)
                 return {
                     "reply_html": sanitize_markdown_to_html(
-                        "Google AI Studio is temporarily busy with high demand — your daily quota was not charged. Try sending that again in a few seconds!"
+                        "All configured AI providers are temporarily busy — your daily quota was not charged. Try sending that again in a few seconds!"
                     ),
                     "receipts": [],
                     "chat_remaining": remaining,
@@ -426,6 +426,8 @@ class ChatService:
                 "reply_html": reply_html,
                 "receipts": result.receipts,
                 "chat_remaining": remaining,
+                "provider": getattr(result, "provider", ""),
+                "model": getattr(result, "model", ""),
             }
 
     async def get_history(self, user_id: int, limit: int = 40) -> list[dict[str, Any]]:

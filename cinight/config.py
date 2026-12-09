@@ -19,10 +19,28 @@ class Settings(BaseSettings):
     session_secret: str = ""
     tz: str = "Asia/Bangkok"
 
-    # External free APIs
+    # External LLM APIs & OmniRouter
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     gemini_fallback_model: str = "gemini-2.5-flash-lite"
+
+    aws_region: str = "ap-southeast-2"
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_session_token: str = ""
+    bedrock_use_default_credentials: bool = False
+    bedrock_model_id: str = "deepseek.v3.2"
+    bedrock_fallback_model_id: str = "apac.amazon.nova-pro-v1:0"
+    bedrock_max_tokens: int = 1536
+
+    openai_compat_base_url: str = ""
+    openai_compat_api_key: str = ""
+    openai_compat_model: str = ""
+
+    llm_temp_cooldown_seconds: int = 60
+    llm_rate_limit_cooldown_seconds: int = 120
+
+    # Metadata & Trope APIs
     tmdb_api_read_token: str = ""
     dtdd_api_key: str = ""
 

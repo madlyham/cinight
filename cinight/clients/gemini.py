@@ -16,10 +16,24 @@ class GeminiTemporaryError(RuntimeError):
     pass
 
 
+class LLMRateLimitError(GeminiRateLimitError):
+    pass
+
+
+class LLMTemporaryError(GeminiTemporaryError):
+    pass
+
+
+class LLMProviderConfigError(LLMTemporaryError):
+    pass
+
+
 @dataclass
 class FakeGeminiResult:
     text: str
     receipts: list[dict[str, Any]] = field(default_factory=list)
+    provider: str = ""
+    model: str = ""
 
 
 # Strictly 4 user-scoped safe commands — ZERO user_id param, ZERO delete/shell/Arr commands.
@@ -168,8 +182,12 @@ def sanitize_markdown_to_html(text: str) -> str:
 class GeminiClient:
     def __init__(self, api_key: str, model: str, fallback_model: str = "gemini-2.5-flash-lite") -> None:
         self.api_key = api_key.strip()
-        self.model = model
+        self.model = (model or "").strip()
         self.fallback_model = (fallback_model or "").strip()
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(self.api_key and self.model)
 
     async def run_turn(
         self,
@@ -177,7 +195,7 @@ class GeminiClient:
         messages: list[dict[str, str]],
         tool_executor: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
     ) -> FakeGeminiResult:
-        if not self.api_key:
+        if not self.is_configured:
             return FakeGeminiResult(
                 text="Gemini API key is not configured yet. Add `GEMINI_API_KEY` to `.env` to enable Movie Night Partner chat."
             )
@@ -208,13 +226,23 @@ class GeminiClient:
             response = await self._call_with_retry_and_fallback(client, contents, config, genai_errors)
             cand = (response.candidates or [None])[0]
             if not cand or not cand.content or not cand.content.parts:
-                return FakeGeminiResult(text="I hit a blank response — try rephrasing that!", receipts=receipts)
+                return FakeGeminiResult(
+                    text="I hit a blank response — try rephrasing that!",
+                    receipts=receipts,
+                    provider="gemini",
+                    model=self.model,
+                )
 
             fn_calls = [p.function_call for p in cand.content.parts if getattr(p, "function_call", None)]
             if not fn_calls or total_tool_calls >= 6:
                 text_parts = [p.text for p in cand.content.parts if getattr(p, "text", None)]
                 final_text = "\n".join(text_parts).strip() or "Done!"
-                return FakeGeminiResult(text=final_text, receipts=receipts)
+                return FakeGeminiResult(
+                    text=final_text,
+                    receipts=receipts,
+                    provider="gemini",
+                    model=self.model,
+                )
 
             contents.append(cand.content)
             response_parts: list[types.Part] = []
@@ -232,7 +260,12 @@ class GeminiClient:
                 response_parts.append(types.Part.from_function_response(name=name, response=result))
             contents.append(types.Content(role="user", parts=response_parts))
 
-        return FakeGeminiResult(text="Finished processing your request.", receipts=receipts)
+        return FakeGeminiResult(
+            text="Finished processing your request.",
+            receipts=receipts,
+            provider="gemini",
+            model=self.model,
+        )
 
     async def _call_with_retry_and_fallback(self, client: Any, contents: Any, config: Any, genai_errors: Any) -> Any:
         models_to_try = [self.model]
@@ -260,8 +293,12 @@ class GeminiClient:
                             await asyncio.sleep(1.5)
                             continue
                         break
-                    raise
+                    if code in (400, 401, 403, 404):
+                        raise LLMProviderConfigError(f"Gemini config/model error (HTTP {code})") from exc
+                    raise LLMTemporaryError(f"Gemini error (HTTP {code})") from exc
+                except Exception as exc:
+                    raise LLMTemporaryError(f"Gemini transport error: {exc.__class__.__name__}") from exc
 
         if last_code == 429:
-            raise GeminiRateLimitError("Gemini free-tier rate limit reached") from last_exc
-        raise GeminiTemporaryError(f"Gemini temporarily unavailable (HTTP {last_code})") from last_exc
+            raise LLMRateLimitError("Gemini free-tier rate limit reached") from last_exc
+        raise LLMTemporaryError(f"Gemini temporarily unavailable (HTTP {last_code})") from last_exc

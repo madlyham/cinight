@@ -15,8 +15,8 @@ import httpx
 from cinight.auth import LoginRateLimiter
 from cinight.clients.arr import ArrClient
 from cinight.clients.dtdd import DTDDClient
-from cinight.clients.gemini import GeminiClient
 from cinight.clients.jellyfin import JellyfinClient
+from cinight.clients.router import build_omni_router
 from cinight.clients.tmdb import TMDBClient
 from cinight.config import Settings
 from cinight.db import Database
@@ -78,7 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             cfg.sonarr_root_folder,
             http_client,
         )
-        gemini = GeminiClient(cfg.gemini_api_key, cfg.gemini_model, fallback_model=cfg.gemini_fallback_model)
+        llm_router = build_omni_router(cfg, http_client)
 
         taste_service = TasteService(db)
         rating_service = RatingService(db, tmdb)
@@ -86,7 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         firewall_service = TropeFirewallService(db, tmdb, dtdd, taste_service)
         request_service = RequestService(db, tmdb, radar_service, firewall_service, arr, cfg)
         sync_service = SyncService(db, jf, tmdb, arr)
-        chat_service = ChatService(db, gemini, tmdb, rating_service, taste_service, request_service, cfg)
+        chat_service = ChatService(db, llm_router, tmdb, rating_service, taste_service, request_service, cfg)
 
         await request_service.recover_orphaned_searching()
 
@@ -98,7 +98,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.tmdb_client = tmdb
         app.state.dtdd_client = dtdd
         app.state.arr_client = arr
-        app.state.gemini_client = gemini
+        app.state.llm_router = llm_router
+        app.state.gemini_client = llm_router
         app.state.taste_service = taste_service
         app.state.rating_service = rating_service
         app.state.radar_service = radar_service

@@ -87,11 +87,13 @@ async def health(request: Request, response: Response) -> dict[str, Any]:
     db_ok = await request.app.state.db.ping()
     if not db_ok:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    llm_router = getattr(request.app.state, "llm_router", None)
     return {
         "status": "ok" if db_ok else "degraded",
         "db_ok": db_ok,
         "last_jellyfin_sync_at": request.app.state.sync_service.last_jellyfin_sync_at,
         "last_radar_sync_at": request.app.state.radar_service.last_sync_at,
+        "llm_router": llm_router.status_snapshot() if llm_router else None,
     }
 
 
