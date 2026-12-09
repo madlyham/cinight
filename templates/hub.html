@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Movie Night — Cinight{% endblock %}
+{% block content %}
+
+{% if prompts %}
+<section class="card" style="border-color: var(--accent);">
+  <h2>Just Finished — How Was It?</h2>
+  {% for p in prompts %}
+  <div class="row" style="justify-content:space-between; padding:0.45rem 0; border-top:1px solid var(--border);">
+    <div>
+      <strong>{{ p.title }}</strong>
+      {% if p.media_type == 'series' %}<span class="badge badge-amber">Season {{ p.season_number }}</span>{% endif %}
+      <span class="muted">({{ p.release_year or '?' }})</span>
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-primary btn-sm"
+              data-action="prefill-chat"
+              data-text="I just finished {{ p.title }}{% if p.media_type == 'series' %} Season {{ p.season_number }}{% endif %}, let's rate it!">
+        Chat &amp; Rate
+      </button>
+      <button type="button" class="btn btn-sm"
+              data-action="dismiss-prompt"
+              data-media-id="{{ p.media_item_id }}"
+              data-season="{{ p.season_number }}">
+        Dismiss
+      </button>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<div class="grid-2">
+  <section class="card">
+    <div class="row" style="justify-content:space-between;">
+      <h2>Movie Night Partner</h2>
+      <div class="row">
+        <span class="muted" id="chat-quota">{{ chat_remaining }} msgs left today</span>
+        <button type="button" class="btn btn-sm" data-action="clear-chat">Clear</button>
+      </div>
+    </div>
+    <div id="chat-box" class="chat-box">
+      {% if not messages %}
+      <div class="msg msg-assistant">
+        <p>Hey {{ user.username }}! Tell me what you're in the mood for tonight, drop a 1–10 rating (and what you loved or hated), or ask me to pitch something filtered through your Trope Firewall.</p>
+      </div>
+      {% endif %}
+      {% for m in messages %}
+      <div class="msg {{ 'msg-user' if m.role == 'user' else 'msg-assistant' }}">
+        {% if m.role == 'assistant' %}{{ m.html | safe }}{% else %}{{ m.content }}{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <form id="chat-form" class="row">
+      <input id="chat-input" type="text" placeholder="Ask for a pitch, rate a movie/season, or log a drop reason..." maxlength="2000" style="flex:1;" required>
+      <button type="submit" class="btn btn-primary">Send</button>
+    </form>
+  </section>
+
+  <div>
+    <section class="card">
+      <h2>What's New in Jellyfin</h2>
+      {% if whats_new %}
+      <div class="grid-2" style="gap:0.65rem;">
+        {% for item in whats_new %}
+        <div class="row" style="background:var(--surface-2); padding:0.5rem; border-radius:8px; flex-wrap:nowrap;">
+          {% if item.poster_path %}
+          <img src="https://image.tmdb.org/t/p/w342{{ item.poster_path }}" alt="" style="width:42px; height:63px; border-radius:6px; object-fit:cover;">
+          {% endif %}
+          <div>
+            <div style="font-weight:600; font-size:0.9rem;">{{ item.title }}</div>
+            <div class="muted">{{ item.release_year or '' }} · {{ item.media_type|title }}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="muted">No synced Jellyfin library titles yet.{% if user.is_admin %} Click Sync in Requests.{% endif %}</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Unfinished &amp; Ready-to-Binge Series</h2>
+      {% for mw in mid_watch %}
+      <div style="margin-bottom:0.75rem;">
+        <div class="row" style="justify-content:space-between;">
+          <strong>{{ mw.title }} · S{{ mw.season_number }}</strong>
+          <span class="muted">{{ mw.watched_episodes }}/{{ mw.episode_count }} eps</span>
+        </div>
+        <div class="progress-bar">
+          <div style="width:{{ ((mw.watched_episodes / (mw.episode_count or 1)) * 100)|round|int }}%;"></div>
+        </div>
+      </div>
+      {% endfor %}
+      {% for rb in ready_to_binge %}
+      <div class="row" style="justify-content:space-between; padding:0.4rem 0; border-top:1px solid var(--border);">
+        <span><strong>{{ rb.title }}</strong> <span class="badge badge-green">S{{ rb.season_number }} Finished Airing</span></span>
+        <button type="button" class="btn btn-primary btn-sm"
+                data-action="quick-request"
+                data-media-type="series"
+                data-tmdb-id="{{ rb.tmdb_id }}"
+                data-season="{{ rb.season_number }}">
+          Request Pack
+        </button>
+      </div>
+      {% endfor %}
+      {% if not mid_watch and not ready_to_binge %}
+      <p class="muted">All caught up! Check <a href="/radar">Series Radar</a> for upcoming seasons.</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

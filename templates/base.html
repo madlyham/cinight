@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if user %}<meta name="csrf-token" content="{{ user.csrf_token }}">{% endif %}
+  <title>{% block title %}Cinight{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script defer src="/static/vendor/htmx.min.js"></script>
+  <script defer src="/static/vendor/chart.umd.min.js"></script>
+  <script defer src="/static/app.js"></script>
+  <script defer src="/static/ui.js"></script>
+</head>
+<body>
+  {% if user %}
+  <header class="topbar">
+    <a class="brand" href="/">CINIGHT</a>
+    <nav class="nav">
+      <a href="/" class="{{ 'active' if active_nav == 'hub' else '' }}">Movie Night</a>
+      <a href="/vault" class="{{ 'active' if active_nav == 'vault' else '' }}">Watch Vault</a>
+      <a href="/taste" class="{{ 'active' if active_nav == 'taste' else '' }}">Taste Map</a>
+      <a href="/discover" class="{{ 'active' if active_nav == 'discover' else '' }}">Pitches</a>
+      <a href="/radar" class="{{ 'active' if active_nav == 'radar' else '' }}">Series Radar</a>
+      <a href="/requests" class="{{ 'active' if active_nav == 'requests' else '' }}">Requests{% if user.is_admin %} (Admin){% endif %}</a>
+    </nav>
+    <div class="user-pill">
+      <span>{{ user.username }}{% if user.is_admin %} · <strong class="badge badge-amber">Admin</strong>{% endif %}</span>
+      <button type="button" class="btn btn-sm" data-action="logout">Sign out</button>
+    </div>
+  </header>
+  {% endif %}
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

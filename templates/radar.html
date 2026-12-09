@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Series Radar — Cinight{% endblock %}
+{% block content %}
+<div class="grid-2">
+  <section class="card">
+    <h2>Continue Watching (Mid-Season)</h2>
+    {% for mw in radar.mid_watch %}
+    <div style="margin-bottom:0.85rem;">
+      <div class="row" style="justify-content:space-between;">
+        <strong>{{ mw.title }} · Season {{ mw.season_number }}</strong>
+        <span class="muted">{{ mw.watched_episodes }}/{{ mw.episode_count }} eps</span>
+      </div>
+      <div class="progress-bar">
+        <div style="width:{{ ((mw.watched_episodes / (mw.episode_count or 1)) * 100)|round|int }}%;"></div>
+      </div>
+    </div>
+    {% else %}
+    <p class="muted">No half-watched TV seasons right now.</p>
+    {% endfor %}
+  </section>
+
+  <section class="card">
+    <h2>Waiting for Season Finale</h2>
+    <p class="muted">Cinight blocks downloading airing seasons episode-by-episode. These auto-promote to Pending Approval 48h after the finale airs.</p>
+    {% for w in radar.waiting_for_finale %}
+    <div class="row" style="justify-content:space-between; padding:0.55rem 0; border-top:1px solid var(--border);">
+      <div>
+        <strong>{{ w.title }} · S{{ w.season_number }}</strong>
+        <div class="muted">{{ w.aired_episode_count or 0 }}/{{ w.episode_count or '?' }} aired · Finale: {{ w.finale_air_date or 'TBA' }}</div>
+      </div>
+      <span class="badge badge-amber">{{ w.airing_status }}</span>
+    </div>
+    {% else %}
+    <p class="muted">No ongoing seasons on your finale watchlist yet.</p>
+    {% endfor %}
+  </section>
+</div>
+
+<section class="card">
+  <h2>Finished Airing — Ready to Binge</h2>
+  {% for rb in radar.ready_to_binge %}
+  <div class="row" style="justify-content:space-between; padding:0.55rem 0; border-top:1px solid var(--border);">
+    <div>
+      <strong>{{ rb.title }} · Season {{ rb.season_number }}</strong>
+      <span class="badge badge-green">{{ rb.episode_count }} eps complete</span>
+      <span class="muted">Finale aired {{ rb.finale_air_date or '' }}</span>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm"
+            data-action="quick-request"
+            data-media-type="series"
+            data-tmdb-id="{{ rb.tmdb_id }}"
+            data-season="{{ rb.season_number }}">
+      Request Full Season
+    </button>
+  </div>
+  {% else %}
+  <p class="muted">No unrequested finished next seasons found for your watched shows.</p>
+  {% endfor %}
+</section>
+{% endblock %}

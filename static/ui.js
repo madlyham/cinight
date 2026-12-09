@@ -1,0 +1,318 @@
+(function () {
+  function splitTags(val) {
+    return (val || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 4);
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderPitchCard(p) {
+    const poster = p.poster_path
+      ? '<img class="poster" src="https://image.tmdb.org/t/p/w342' + escapeHtml(p.poster_path) + '" alt="">'
+      : '<div class="poster-fallback">No Poster</div>';
+    let fwBadge = '<span class="badge badge-gray">Trope Firewall: Unverified</span>';
+    if (p.trope_scan_status === "clear") {
+      fwBadge = '<span class="badge badge-green">Trope Firewall: Clear</span>';
+    } else if (p.trope_scan_status === "red_flag") {
+      const names = (p.trope_flags || [])
+        .map((f) => f.topic + (f.yes_sum ? " (" + f.yes_sum + "y/" + f.no_sum + "n)" : ""))
+        .join(", ");
+      fwBadge = '<span class="badge badge-red">⚠ Red Flag: ' + escapeHtml(names) + "</span>";
+    }
+    const seasonTag = p.media_type === "series" ? ' <span class="badge badge-amber">S' + p.season_number + "</span>" : "";
+    const killReasons = ["Slow pacing", "Cheating/melodrama", "Not my vibe", "Already saw it"];
+    const killBtns = killReasons
+      .map(
+        (kr) =>
+          '<button type="button" class="btn btn-danger btn-sm" data-action="kill-pitch" data-id="' +
+          p.id +
+          '" data-reason="' +
+          escapeHtml(kr) +
+          '">Kill: ' +
+          escapeHtml(kr) +
+          "</button>"
+      )
+      .join("");
+
+    return (
+      '<div class="pitch-card" id="pitch-' +
+      p.id +
+      '">' +
+      poster +
+      "<div>" +
+      "<div><strong>" +
+      escapeHtml(p.title) +
+      "</strong>" +
+      seasonTag +
+      ' <span class="muted">(' +
+      escapeHtml(p.release_year || "?") +
+      ") · " +
+      escapeHtml(p.runtime_minutes || "?") +
+      "m</span></div>" +
+      '<div style="margin:0.35rem 0;">' +
+      fwBadge +
+      (p.pacing_vibe ? ' <span class="badge badge-gray">' + escapeHtml(p.pacing_vibe) + "</span>" : "") +
+      "</div>" +
+      '<p class="muted" style="margin:0.3rem 0;">' +
+      escapeHtml(p.why_youll_bite || "") +
+      "</p>" +
+      '<div class="row" style="margin-top:0.5rem;">' +
+      '<button type="button" class="btn btn-primary btn-sm" data-action="quick-request" data-media-type="' +
+      escapeHtml(p.media_type) +
+      '" data-tmdb-id="' +
+      p.tmdb_id +
+      '" data-season="' +
+      p.season_number +
+      '">Request (Admin Approval)</button>' +
+      killBtns +
+      "</div></div></div>"
+    );
+  }
+
+  document.addEventListener("submit", async function (e) {
+    const form = e.target;
+    if (form.id === "login-form") {
+      e.preventDefault();
+      const errBox = document.getElementById("login-error");
+      errBox.hidden = true;
+      try {
+        await window.cinightApi("/api/auth/login", "POST", {
+          username: form.username.value,
+          password: form.password.value,
+        });
+        window.location.href = form.dataset.next || "/";
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.hidden = false;
+      }
+      return;
+    }
+
+    if (form.id === "chat-form") {
+      e.preventDefault();
+      const inp = document.getElementById("chat-input");
+      const box = document.getElementById("chat-box");
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = "";
+      const userDiv = document.createElement("div");
+      userDiv.className = "msg msg-user";
+      userDiv.textContent = text;
+      box.appendChild(userDiv);
+      box.scrollTop = box.scrollHeight;
+      try {
+        const res = await window.cinightApi("/api/chat/message", "POST", { message: text });
+        const botDiv = document.createElement("div");
+        botDiv.className = "msg msg-assistant";
+        botDiv.innerHTML = res.reply_html || "";
+        box.appendChild(botDiv);
+        const qEl = document.getElementById("chat-quota");
+        if (qEl && res.chat_remaining !== undefined) {
+          qEl.textContent = res.chat_remaining + " msgs left today";
+        }
+        box.scrollTop = box.scrollHeight;
+      } catch (err) {
+        alert(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "vault-search-form") {
+      e.preventDefault();
+      const q = document.getElementById("vault-search-q").value.trim();
+      const mtype = document.getElementById("vault-search-type").value;
+      const out = document.getElementById("vault-search-results");
+      out.innerHTML = '<div class="muted">Searching TMDB...</div>';
+      try {
+        const data = await window.cinightApi(
+          "/api/media/search?q=" + encodeURIComponent(q) + "&media_type=" + encodeURIComponent(mtype),
+          "GET"
+        );
+        if (!data.results || !data.results.length) {
+          out.innerHTML = '<div class="muted">No matches found.</div>';
+          return;
+        }
+        out.innerHTML = data.results
+          .map(
+            (r) =>
+              '<div class="row" style="justify-content:space-between; padding:0.45rem 0; border-top:1px solid var(--border);">' +
+              "<div><strong>" +
+              escapeHtml(r.title) +
+              '</strong> <span class="muted">(' +
+              escapeHtml(r.release_year || "?") +
+              ")</span></div>" +
+              '<div class="row">' +
+              (mtype === "series"
+                ? '<input type="number" min="1" max="50" value="1" class="season-pick" style="width:72px;" title="Season">'
+                : "") +
+              '<button type="button" class="btn btn-primary btn-sm" data-action="add-manual-watch" data-media-type="' +
+              mtype +
+              '" data-tmdb-id="' +
+              r.tmdb_id +
+              '">Add to Vault</button>' +
+              '<button type="button" class="btn btn-sm" data-action="quick-request" data-media-type="' +
+              mtype +
+              '" data-tmdb-id="' +
+              r.tmdb_id +
+              '" data-season="' +
+              (mtype === "series" ? "1" : "0") +
+              '">Request</button>' +
+              "</div></div>"
+          )
+          .join("");
+      } catch (err) {
+        out.innerHTML = '<div class="alert-err">' + escapeHtml(err.message) + "</div>";
+      }
+      return;
+    }
+
+    if (form.classList.contains("rating-inline-form")) {
+      e.preventDefault();
+      try {
+        await window.cinightApi("/api/ratings", "POST", {
+          media_type: form.dataset.mediaType,
+          tmdb_id: Number(form.dataset.tmdbId),
+          season_number: Number(form.dataset.season),
+          score: Number(form.score.value),
+          status: form.status.value,
+          liked_traits: splitTags(form.liked_traits.value),
+          drop_reasons: splitTags(form.drop_reasons.value),
+          notes: form.notes.value,
+        });
+        window.location.reload();
+      } catch (err) {
+        alert(err.message);
+      }
+      return;
+    }
+
+    if (form.id === "add-rule-form") {
+      e.preventDefault();
+      try {
+        let w = Number(form.weight.value);
+        if (form.rule_type.value !== "green_flag" && w > 0) w = -w;
+        if (form.rule_type.value === "green_flag" && w < 0) w = -w;
+        await window.cinightApi("/api/taste/rules", "POST", {
+          rule_type: form.rule_type.value,
+          label: form.label.value,
+          weight: w,
+        });
+        window.location.reload();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+  });
+
+  document.addEventListener("click", async function (e) {
+    const btn = e.target.closest("[data-action], #load-discover-btn");
+    if (!btn) return;
+
+    if (btn.id === "load-discover-btn") {
+      const mtype = btn.dataset.mediaType || "movie";
+      const box = document.getElementById("discover-pitches");
+      box.innerHTML = '<div class="card muted">Scanning TMDB Discover + DoesTheDogDie Trope Firewall...</div>';
+      try {
+        const res = await window.cinightApi("/api/discover?media_type=" + encodeURIComponent(mtype), "GET");
+        if (!res.pitches || !res.pitches.length) {
+          box.innerHTML = '<div class="card muted">No fresh pitches found right now.</div>';
+          return;
+        }
+        box.innerHTML = res.pitches.map(renderPitchCard).join("");
+      } catch (err) {
+        box.innerHTML = '<div class="alert-err">' + escapeHtml(err.message) + "</div>";
+      }
+      return;
+    }
+
+    const action = btn.dataset.action;
+    try {
+      if (action === "logout") {
+        await window.cinightApi("/api/auth/logout", "POST");
+        window.location.href = "/login";
+      } else if (action === "prefill-chat") {
+        const inp = document.getElementById("chat-input");
+        if (inp) {
+          inp.value = btn.dataset.text || "";
+          inp.focus();
+        }
+      } else if (action === "dismiss-prompt") {
+        await window.cinightApi("/api/prompts/dismiss", "POST", {
+          media_item_id: Number(btn.dataset.mediaId),
+          season_number: Number(btn.dataset.season),
+        });
+        window.location.reload();
+      } else if (action === "clear-chat") {
+        await window.cinightApi("/api/chat/clear", "POST");
+        window.location.reload();
+      } else if (action === "add-manual-watch") {
+        const row = btn.closest(".row");
+        const sp = row ? row.querySelector(".season-pick") : null;
+        const season = sp ? Number(sp.value) : 0;
+        await window.cinightApi("/api/vault/manual", "POST", {
+          media_type: btn.dataset.mediaType,
+          tmdb_id: Number(btn.dataset.tmdbId),
+          season_number: season,
+          status: "completed",
+        });
+        window.location.reload();
+      } else if (action === "quick-request") {
+        const row = btn.closest(".row");
+        const sp = row ? row.querySelector(".season-pick") : null;
+        const season = sp ? Number(sp.value) : Number(btn.dataset.season || 0);
+        const res = await window.cinightApi("/api/requests", "POST", {
+          media_type: btn.dataset.mediaType,
+          tmdb_id: Number(btn.dataset.tmdbId),
+          season_number: season,
+        });
+        alert("Request created: " + res.status);
+        window.location.href = "/requests";
+      } else if (action === "kill-pitch") {
+        await window.cinightApi("/api/pitches/" + btn.dataset.id + "/kill", "POST", {
+          reason: btn.dataset.reason,
+          add_anti_trope: true,
+        });
+        const card = document.getElementById("pitch-" + btn.dataset.id);
+        if (card) card.remove();
+      } else if (action === "delete-rule") {
+        await window.cinightApi("/api/taste/rules/" + btn.dataset.id, "DELETE");
+        window.location.reload();
+      } else if (action === "add-preset-rule") {
+        await window.cinightApi("/api/taste/rules", "POST", {
+          rule_type: btn.dataset.ruleType,
+          label: btn.dataset.label,
+          ddd_topic_id: btn.dataset.dddId ? Number(btn.dataset.dddId) : null,
+          weight: Number(btn.dataset.weight),
+        });
+        window.location.reload();
+      } else if (action === "cancel-request") {
+        await window.cinightApi("/api/requests/" + btn.dataset.id + "/cancel", "POST");
+        window.location.reload();
+      } else if (action === "admin-approve") {
+        await window.cinightApi("/api/admin/requests/" + btn.dataset.id + "/approve", "POST");
+        window.location.reload();
+      } else if (action === "admin-reject") {
+        const note = prompt("Optional rejection note:") || "";
+        await window.cinightApi("/api/admin/requests/" + btn.dataset.id + "/reject", "POST", { admin_note: note });
+        window.location.reload();
+      } else if (action === "admin-retry") {
+        await window.cinightApi("/api/admin/requests/" + btn.dataset.id + "/retry", "POST");
+        window.location.reload();
+      } else if (action === "admin-sync") {
+        await window.cinightApi("/api/admin/sync-now?include_radar=true", "POST");
+        alert("Jellyfin + Series Radar sync started!");
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+})();

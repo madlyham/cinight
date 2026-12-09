@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}Taste Map — Cinight{% endblock %}
+{% block content %}
+
+<script id="taste-chart-data" type="application/json">{{ chart_json | safe }}</script>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Genre Radar</h2>
+    {% if summary.genres|length >= 3 %}
+    <canvas id="genreRadarChart" height="260"></canvas>
+    {% else %}
+    <p class="muted">Rate at least 3 movies or TV seasons across different genres to unlock your Genre Radar.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>1–10 Rating Curve</h2>
+    <p class="muted">
+      Watched: <strong>{{ summary.total_watched }}</strong> ·
+      Rated: <strong>{{ summary.total_rated }}</strong> ·
+      Dropped: <strong>{{ summary.total_dropped }}</strong> ·
+      Avg: <strong>{{ summary.average_score if summary.average_score is not none else '—' }}</strong>
+    </p>
+    <canvas id="ratingHistChart" height="220"></canvas>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Taste Rubric: Green Flags vs. Anti-Profile Dealbreakers</h2>
+  <p class="muted">Used by Movie Night Partner and the Trope Firewall to grade every candidate before download.</p>
+
+  <div class="grid-2">
+    <div>
+      <h3 style="color:var(--green);">Green Flags (+)</h3>
+      {% for r in summary.rules if r.weight > 0 %}
+      <span class="chip chip-pos">
+        +{{ r.weight }} {{ r.label }} (×{{ r.evidence_count }})
+        <button type="button" class="btn btn-sm" style="padding:0 0.35rem;" data-action="delete-rule" data-id="{{ r.id }}">×</button>
+      </span>
+      {% else %}
+      <p class="muted">No green flags yet.</p>
+      {% endfor %}
+    </div>
+    <div>
+      <h3 style="color:var(--red);">Anti-Profile &amp; Trope Firewall (-)</h3>
+      {% for r in summary.rules if r.weight < 0 %}
+      <span class="chip chip-neg">
+        {{ r.weight }} {{ r.label }}{% if r.ddd_topic_id %} [DTDD]{% endif %} (×{{ r.evidence_count }})
+        <button type="button" class="btn btn-sm" style="padding:0 0.35rem;" data-action="delete-rule" data-id="{{ r.id }}">×</button>
+      </span>
+      {% else %}
+      <p class="muted">No dealbreakers set yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div style="margin-top:0.9rem; padding-top:0.8rem; border-top:1px solid var(--border);">
+    <div class="muted" style="margin-bottom:0.4rem;">Quick Trope Firewall Presets (1-click add):</div>
+    {% for p in summary.ddd_presets %}
+    <button type="button" class="btn btn-sm"
+            data-action="add-preset-rule"
+            data-rule-type="{{ 'ddd_trigger' if p.ddd_topic_id else 'anti_trope' }}"
+            data-label="{{ p.label }}"
+            data-ddd-id="{{ p.ddd_topic_id or '' }}"
+            data-weight="{{ p.default_weight }}">
+      + Block: {{ p.label }}
+    </button>
+    {% endfor %}
+  </div>
+
+  <form id="add-rule-form" class="row" style="margin-top:0.9rem;">
+    <select name="rule_type" style="width:165px;">
+      <option value="green_flag">Green Flag (+)</option>
+      <option value="anti_trope">Anti-Trope (-)</option>
+      <option value="ddd_trigger">DTDD Trigger (-)</option>
+    </select>
+    <input name="label" type="text" placeholder="e.g. strict game rules, unreliable narrator, cheating subplot" style="flex:1;" required>
+    <input name="weight" type="number" min="-10" max="10" value="8" style="width:90px;">
+    <button type="submit" class="btn btn-primary">Add Rule</button>
+  </form>
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Series Season Arcs</h2>
+    {% for arc in summary.series_arcs %}
+    <div style="margin-bottom:0.75rem; padding-bottom:0.5rem; border-bottom:1px solid var(--border);">
+      <strong>{{ arc.title }}</strong>
+      <div class="row" style="margin-top:0.35rem;">
+        {% for s in arc.seasons %}
+        <span class="badge {{ 'badge-green' if s.score >= 8 else ('badge-red' if s.score <= 4 else 'badge-amber') }}">
+          S{{ s.season_number }}: {{ s.score }}/10{% if s.status == 'dropped' %} (dropped){% endif %}
+        </span>
+        {% endfor %}
+      </div>
+    </div>
+    {% else %}
+    <p class="muted">Rate 2+ seasons of a TV show to compare season arcs here.</p>
+    {% endfor %}
+  </section>
+
+  <section class="card">
+    <h2>Franchise Installment Curves</h2>
+    {% for fr in summary.franchises %}
+    <div style="margin-bottom:0.75rem; padding-bottom:0.5rem; border-bottom:1px solid var(--border);">
+      <strong>{{ fr.collection_name }}</strong>
+      <div class="row" style="margin-top:0.35rem;">
+        {% for it in fr.items %}
+        <span class="badge {{ 'badge-green' if it.score >= 8 else ('badge-red' if it.score <= 4 else 'badge-amber') }}">
+          {{ it.title }} ({{ it.release_year }}): {{ it.score }}/10
+        </span>
+        {% endfor %}
+      </div>
+    </div>
+    {% else %}
+    <p class="muted">Rate 2+ movies in the same franchise (e.g. Fast &amp; Furious) to visualize franchise arcs.</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Requests &amp; Approvals — Cinight{% endblock %}
+{% block content %}
+
+{% if user.is_admin and admin_data %}
+<section class="card" style="border-color: var(--accent);">
+  <div class="row" style="justify-content:space-between; margin-bottom:0.8rem;">
+    <div>
+      <h2 style="margin-bottom:0.15rem;">Admin 1-Click Approval Queue</h2>
+      <span class="muted">
+        Disk free: <strong>{{ admin_data.disk_free_gb if admin_data.disk_free_gb is not none else '—' }} GB</strong> ·
+        Profile locked to <code>HD-1080p</code> + Bazarr auto English subs
+      </span>
+    </div>
+    <button type="button" class="btn btn-sm" data-action="admin-sync">Sync Jellyfin + Radar Now</button>
+  </div>
+
+  {% for r in admin_data.requests %}
+  <div class="pitch-card">
+    {% if r.poster_path %}
+    <img class="poster" src="https://image.tmdb.org/t/p/w342{{ r.poster_path }}" alt="">
+    {% else %}
+    <div class="poster-fallback">No Poster</div>
+    {% endif %}
+    <div>
+      <div class="row" style="justify-content:space-between;">
+        <div>
+          <strong>{{ r.title }}</strong>
+          {% if r.media_type == 'series' %}<span class="badge badge-amber">Season {{ r.season_number }}</span>{% endif %}
+          <span class="muted">({{ r.release_year or '?' }}) · {{ r.runtime_minutes or '?' }}m · by {{ r.requester_username }}</span>
+        </div>
+        <span class="badge {{ 'badge-green' if r.status == 'imported' else ('badge-red' if r.status in ('failed','rejected','killed') else 'badge-amber') }}">
+          {{ r.status }}
+        </span>
+      </div>
+
+      <div style="margin:0.35rem 0;">
+        {% if r.trope_scan_status == 'clear' %}
+        <span class="badge badge-green">Trope Firewall: Clear</span>
+        {% elif r.trope_scan_status == 'red_flag' %}
+        <span class="badge badge-red">⚠ Red Flag ({% for f in r.trope_flags %}{{ f.topic }}{% if f.yes_sum %} {{ f.yes_sum }}y/{{ f.no_sum }}n{% endif %}{% if not loop.last %}, {% endif %}{% endfor %})</span>
+        {% else %}
+        <span class="badge badge-gray">Trope Firewall: Unverified (no DTDD data)</span>
+        {% endif %}
+        {% if r.pacing_vibe %}<span class="badge badge-gray">{{ r.pacing_vibe }}</span>{% endif %}
+      </div>
+
+      {% if r.why_youll_bite %}<p class="muted" style="margin:0.25rem 0;">Why: {{ r.why_youll_bite }}</p>{% endif %}
+      {% if r.user_note %}<p class="muted" style="margin:0.25rem 0;">Note: {{ r.user_note }}</p>{% endif %}
+      {% if r.error_message %}<div class="alert-err" style="margin:0.35rem 0;">{{ r.error_message }}</div>{% endif %}
+
+      <div class="row" style="margin-top:0.5rem;">
+        {% if r.status == 'pending_approval' %}
+        <button type="button" class="btn btn-primary btn-sm" data-action="admin-approve" data-id="{{ r.id }}">
+          Approve → {{ 'Radarr' if r.media_type == 'movie' else 'Sonarr' }}
+        </button>
+        <button type="button" class="btn btn-danger btn-sm" data-action="admin-reject" data-id="{{ r.id }}">Reject</button>
+        {% elif r.status == 'failed' %}
+        <button type="button" class="btn btn-primary btn-sm" data-action="admin-retry" data-id="{{ r.id }}">Retry</button>
+        <button type="button" class="btn btn-danger btn-sm" data-action="admin-reject" data-id="{{ r.id }}">Reject</button>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">No requests in queue yet.</p>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Your Requests</h2>
+  {% for r in user_reqs.own %}
+  <div class="row" style="justify-content:space-between; padding:0.55rem 0; border-top:1px solid var(--border);">
+    <div>
+      <strong>{{ r.title }}</strong>
+      {% if r.media_type == 'series' %}<span class="badge badge-amber">S{{ r.season_number }}</span>{% endif %}
+      <span class="badge badge-gray">{{ r.status }}</span>
+      {% if r.kill_reason %}<span class="muted">· killed: {{ r.kill_reason }}</span>{% endif %}
+    </div>
+    {% if r.status in ('waiting_for_finale', 'pending_approval') %}
+    <button type="button" class="btn btn-danger btn-sm" data-action="cancel-request" data-id="{{ r.id }}">Cancel</button>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="muted">You have not submitted any requests yet.</p>
+  {% endfor %}
+</section>
+
+{% if user_reqs.household_active %}
+<section class="card">
+  <h2>Household Active Queue (Read-Only)</h2>
+  {% for r in user_reqs.household_active %}
+  <div class="row" style="justify-content:space-between; padding:0.45rem 0; border-top:1px solid var(--border);">
+    <span><strong>{{ r.title }}</strong>{% if r.media_type == 'series' %} · S{{ r.season_number }}{% endif %} <span class="muted">(requested by {{ r.requester_username }})</span></span>
+    <span class="badge badge-amber">{{ r.status }}</span>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

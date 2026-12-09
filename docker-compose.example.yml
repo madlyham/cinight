@@ -1,0 +1,30 @@
+services:
+  cinight:
+    build: .
+    container_name: cinight
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    env_file:
+      - .env
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - SQLITE_TMPDIR=/tmp
+      - CINIGHT_DB_PATH=/app/data/cinight.db
+    ports:
+      - "${CINIGHT_BIND_HOST:-127.0.0.1}:${CINIGHT_PORT:-8088}:8088"
+    volumes:
+      - ./data:/app/data
+    tmpfs:
+      - /tmp
+    networks:
+      - media-stack
+
+networks:
+  media-stack:
+    external: true

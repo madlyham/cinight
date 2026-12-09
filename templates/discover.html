@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Pitches &amp; Trope Firewall — Cinight{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="row" style="justify-content:space-between;">
+    <div>
+      <h2>Smart Pitch Cards</h2>
+      <p class="muted" style="margin:0;">TMDB Discover candidates pre-screened through your DoesTheDogDie Trope Firewall &amp; Taste Rubric.</p>
+    </div>
+    <div class="row">
+      <a href="/discover?media_type=movie" class="btn {{ 'btn-primary' if media_type == 'movie' else '' }}">Movies</a>
+      <a href="/discover?media_type=series" class="btn {{ 'btn-primary' if media_type == 'series' else '' }}">TV Series</a>
+      <button type="button" class="btn btn-primary" id="load-discover-btn" data-media-type="{{ media_type }}">Scan Fresh Pitches</button>
+    </div>
+  </div>
+</section>
+
+<div id="discover-pitches">
+  <div class="card muted">Click <strong>Scan Fresh Pitches</strong> to run TMDB Discover + DoesTheDogDie Trope Firewall against your rubric.</div>
+</div>
+{% endblock %}

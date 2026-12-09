@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Sign in — Cinight{% endblock %}
+{% block content %}
+<div class="login-wrap card">
+  <h2 class="brand" style="font-size:1.4rem; margin-bottom:0.2rem;">CINIGHT</h2>
+  <p class="muted" style="margin-top:0;">Sign in with your Jellyfin account.</p>
+  <div id="login-error" class="alert-err" hidden></div>
+  <form id="login-form" data-next="{{ next_url }}">
+    <div style="margin-bottom:0.75rem;">
+      <label class="muted" for="username">Username</label>
+      <input id="username" name="username" type="text" autocomplete="username" required>
+    </div>
+    <div style="margin-bottom:1rem;">
+      <label class="muted" for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password">
+    </div>
+    <button class="btn btn-primary" style="width:100%; justify-content:center;" type="submit">Sign in</button>
+  </form>
+</div>
+{% endblock %}

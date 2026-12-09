@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Watch Vault — Cinight{% endblock %}
+{% block content %}
+
+<section class="card">
+  <h2>Add Past Watch or Rate Any Title</h2>
+  <p class="muted">Log previously deleted movies/shows (like The Martian, Spider-Verse, Iron Lung, True Detective) or anything watched outside Jellyfin.</p>
+  <form id="vault-search-form" class="row">
+    <select id="vault-search-type" style="width:140px;">
+      <option value="movie">Movie</option>
+      <option value="series">TV Series</option>
+    </select>
+    <input id="vault-search-q" type="text" placeholder="Search TMDB title..." style="flex:1;" required>
+    <button type="submit" class="btn btn-primary">Search</button>
+  </form>
+  <div id="vault-search-results" style="margin-top:0.8rem;"></div>
+</section>
+
+<section class="card">
+  <div class="row" style="justify-content:space-between; margin-bottom:0.8rem;">
+    <h2 style="margin:0;">Your Permanent Watch Vault ({{ items|length }})</h2>
+    <form method="get" action="/vault" class="row">
+      <input name="q" value="{{ q }}" placeholder="Filter vault..." style="width:200px;">
+      <button type="submit" class="btn btn-sm">Filter</button>
+    </form>
+  </div>
+
+  {% if not items %}
+  <p class="muted">Your vault is empty. Sync Jellyfin or add a past watch above.</p>
+  {% endif %}
+
+  {% for it in items %}
+  <div class="pitch-card">
+    {% if it.poster_path %}
+    <img class="poster" src="https://image.tmdb.org/t/p/w342{{ it.poster_path }}" alt="">
+    {% else %}
+    <div class="poster-fallback">No Poster</div>
+    {% endif %}
+    <div>
+      <div class="row" style="justify-content:space-between;">
+        <div>
+          <strong>{{ it.title }}</strong>
+          {% if it.media_type == 'series' %}<span class="badge badge-amber">Season {{ it.season_number }}</span>{% endif %}
+          <span class="muted">({{ it.release_year or '?' }})</span>
+          {% if it.in_jellyfin_library %}
+          <span class="badge badge-green">In Jellyfin</span>
+          {% else %}
+          <span class="badge badge-gray">Archived (Deleted from Disk)</span>
+          {% endif %}
+          {% if it.dropped_flag %}<span class="badge badge-red">Dropped</span>{% endif %}
+        </div>
+        <div>
+          {% if it.score %}
+          <span class="badge badge-amber">{{ it.score }}/10</span>
+          {% else %}
+          <span class="muted">Unrated</span>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if it.notes %}<p class="muted" style="margin:0.35rem 0;">"{{ it.notes }}"</p>{% endif %}
+      <div style="margin:0.3rem 0;">
+        {% for t in it.liked_traits %}<span class="chip chip-pos">+ {{ t }}</span>{% endfor %}
+        {% for d in it.drop_reasons %}<span class="chip chip-neg">- {{ d }}</span>{% endfor %}
+      </div>
+
+      <form class="row rating-inline-form" style="margin-top:0.5rem;"
+            data-media-type="{{ it.media_type }}"
+            data-tmdb-id="{{ it.tmdb_id }}"
+            data-season="{{ it.season_number }}">
+        <input name="score" type="number" min="1" max="10" value="{{ it.score or 8 }}" style="width:74px;" title="1-10">
+        <select name="status" style="width:125px;">
+          <option value="completed" {{ 'selected' if (it.rating_status or 'completed') == 'completed' else '' }}>Completed</option>
+          <option value="dropped" {{ 'selected' if it.rating_status == 'dropped' or it.dropped_flag else '' }}>Dropped</option>
+          <option value="watching" {{ 'selected' if it.rating_status == 'watching' else '' }}>Watching</option>
+        </select>
+        <input name="liked_traits" type="text" placeholder="Liked (comma-sep)" value="{{ it.liked_traits|join(', ') }}" style="flex:1; min-width:140px;">
+        <input name="drop_reasons" type="text" placeholder="Drop reasons / anti-tropes" value="{{ it.drop_reasons|join(', ') }}" style="flex:1; min-width:140px;">
+        <input name="notes" type="text" placeholder="Short note" value="{{ it.notes or '' }}" style="flex:1; min-width:130px;">
+        <button type="submit" class="btn btn-primary btn-sm">Save</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}
