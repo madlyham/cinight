@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from cinight.auth import CurrentUser
+from cinight.clients.dtdd import STARTER_DDD_PRESETS
 from cinight.clients.gemini import GeminiClient, GeminiRateLimitError, sanitize_markdown_to_html
 from cinight.clients.tmdb import TMDBClient
 from cinight.config import Settings, utc_now_iso
@@ -13,6 +14,14 @@ from cinight.db import Database
 from cinight.services.ratings import RatingService
 from cinight.services.requests import RequestService
 from cinight.services.taste import TasteService
+
+
+SENTIMENT_DEFAULT_SCORES = {
+    "liked": 8,
+    "neutral": 6,
+    "disliked": 3,
+    "dropped": 2,
+}
 
 
 class ChatService:
@@ -171,8 +180,13 @@ class ChatService:
             "- Grade EVERY movie or TV recommendation explicitly against the user's Taste Rubric below.\n"
             "- Never recommend anything in the Killed Pitches list or violating hard Anti-Profile dealbreakers.\n"
             "- For TV shows, NEVER suggest grabbing an airing season; explain that Cinight waits until the season finishes airing.\n"
-            "- You have ONLY 2 commands: `save_rating` and `create_download_request`. You CANNOT run shell commands, delete files, or download directly (Admin approval is always required).\n"
-            "- Only call `save_rating` when the user clearly states their own rating; if they haven't watched it, ask first.\n"
+            "- You have ONLY 4 safe user-scoped commands:\n"
+            "  1. `log_watched` — log movies or TV season(s) the user watched outside Jellyfin, with sentiment (liked/disliked/neutral/dropped), optional 1-10 score, optional season_end range, liked_traits, and drop_reasons.\n"
+            "  2. `save_rating` — save/update an explicit 1-10 rating + liked_traits + drop_reasons + notes.\n"
+            "  3. `update_taste_rule` — save a general green flag, anti-trope, or Trope Firewall DTDD trigger when the user states preferences/dealbreakers.\n"
+            "  4. `create_download_request` — queue a Pitch Card / download request (always requires Admin 1-click approval).\n"
+            "- You CANNOT run shell commands, delete files, edit other users' data, or download directly.\n"
+            "- When the user says they watched something outside Jellyfin (even without a number), call `log_watched` immediately and capture liked_traits / drop_reasons.\n"
             "- When pitching a new title to request, include a concise `pacing_vibe` and `why_youll_bite` citing their rubric.\n"
             f"\nUser Green Flags (+): {', '.join(greens) or 'Not set yet'}\n"
             f"User Anti-Profile Dealbreakers (-): {', '.join(antis) or 'Not set yet'}\n"
@@ -236,6 +250,34 @@ class ChatService:
             system_prompt = await self._build_system_prompt(user)
 
             async def tool_executor(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+                if tool_name == "update_taste_rule":
+                    rtype = str(args.get("rule_type") or "anti_trope")
+                    label = str(args.get("label") or "").strip()
+                    weight = int(args.get("weight") or (-7 if rtype != "green_flag" else 7))
+                    if rtype == "green_flag" and weight < 0:
+                        weight = abs(weight)
+                    elif rtype != "green_flag" and weight > 0:
+                        weight = -weight
+                    ddd_id = int(args["ddd_topic_id"]) if args.get("ddd_topic_id") else None
+                    if ddd_id is None and rtype in ("ddd_trigger", "anti_trope"):
+                        low = label.lower()
+                        for preset in STARTER_DDD_PRESETS:
+                            if preset["ddd_topic_id"] and (
+                                preset["label"] in low or low in preset["label"] or any(w in low for w in preset["label"].split() if len(w) > 4)
+                            ):
+                                ddd_id = int(preset["ddd_topic_id"])
+                                rtype = "ddd_trigger"
+                                break
+                    saved_rule = await self.taste.upsert_rule(
+                        user_id=user.id,  # Server-injected ONLY!
+                        rule_type=rtype,
+                        label=label,
+                        ddd_topic_id=ddd_id,
+                        weight=weight,
+                        source="chat",
+                    )
+                    return {"outcome": "rule_saved", "rule": saved_rule}
+
                 mtype = str(args.get("media_type") or "movie")
                 title = str(args.get("title") or "").strip()
                 year = int(args["year"]) if args.get("year") else None
@@ -247,6 +289,69 @@ class ChatService:
                     if candidates:
                         return {"outcome": "ambiguous", "candidates": candidates}
                     return {"outcome": "not_found", "title": title}
+
+                if tool_name == "log_watched":
+                    sentiment = str(args.get("sentiment") or "liked").lower()
+                    if sentiment not in SENTIMENT_DEFAULT_SCORES:
+                        sentiment = "liked"
+                    score = int(args["score"]) if args.get("score") else SENTIMENT_DEFAULT_SCORES[sentiment]
+                    status = "dropped" if sentiment == "dropped" else "completed"
+                    liked_traits = args.get("liked_traits")
+                    drop_reasons = args.get("drop_reasons")
+                    notes = args.get("notes")
+
+                    if mtype == "movie":
+                        saved = await self.ratings.save_rating(
+                            user_id=user.id,  # Server-injected ONLY!
+                            media_type="movie",
+                            tmdb_id=resolved_id,
+                            season_number=0,
+                            score=score,
+                            status=status,
+                            liked_traits=liked_traits,
+                            drop_reasons=drop_reasons,
+                            notes=notes,
+                            source="chat",
+                        )
+                        return {
+                            "outcome": "logged",
+                            "title": saved["title"],
+                            "media_type": "movie",
+                            "tmdb_id": resolved_id,
+                            "sentiment": sentiment,
+                            "score": score,
+                            "seasons_logged": [0],
+                        }
+                    else:
+                        start_s = max(1, snum)
+                        end_s = int(args.get("season_end") or start_s)
+                        end_s = max(start_s, min(start_s + 14, end_s))
+                        logged_seasons: list[int] = []
+                        last_title = title
+                        for sn in range(start_s, end_s + 1):
+                            saved = await self.ratings.save_rating(
+                                user_id=user.id,  # Server-injected ONLY!
+                                media_type="series",
+                                tmdb_id=resolved_id,
+                                season_number=sn,
+                                score=score,
+                                status=status,
+                                liked_traits=liked_traits,
+                                drop_reasons=drop_reasons,
+                                notes=notes,
+                                source="chat",
+                            )
+                            logged_seasons.append(sn)
+                            last_title = saved["title"]
+                        return {
+                            "outcome": "logged",
+                            "title": last_title,
+                            "media_type": "series",
+                            "tmdb_id": resolved_id,
+                            "sentiment": sentiment,
+                            "score": score,
+                            "seasons_logged": logged_seasons,
+                        }
 
                 if tool_name == "save_rating":
                     saved = await self.ratings.save_rating(

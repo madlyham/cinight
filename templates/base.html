@@ -29,7 +29,7 @@
     </div>
   </header>
   {% endif %}
-  <main class="container">
+  <main class="{% block main_class %}container{% endblock %}">
     {% block content %}{% endblock %}
   </main>
 </body>

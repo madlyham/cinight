@@ -38,8 +38,46 @@ a:hover { text-decoration: underline; }
 .user-pill { display: flex; align-items: center; gap: 0.6rem; font-size: 0.85rem; color: var(--muted); }
 
 .container { max-width: 1180px; margin: 1.4rem auto; padding: 0 1.2rem 3rem; }
+.container-wide { max-width: 100%; margin: 1rem auto; padding: 0 1.4rem 2rem; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.1rem; }
 .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+
+.hub-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 1.1rem;
+  align-items: start;
+}
+.hub-main { min-width: 0; }
+.hub-chat-box {
+  height: calc(100vh - 235px);
+  min-height: 480px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 0.75rem;
+}
+.hub-sidebar .card { padding: 0.85rem; }
+.hub-sidebar h2 { font-size: 0.94rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.55rem; }
+.mini-list { display: flex; flex-direction: column; gap: 0.45rem; }
+.mini-item {
+  display: flex; align-items: center; gap: 0.55rem;
+  padding: 0.35rem 0.45rem; border-radius: 8px; background: var(--surface-2);
+}
+.mini-item img { width: 32px; height: 48px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
+.mini-title { font-weight: 600; font-size: 0.84rem; line-height: 1.25; }
+.mini-sub { color: var(--muted); font-size: 0.76rem; }
+.receipt-strip { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.45rem; }
+
+@media (max-width: 920px) {
+  .hub-layout { grid-template-columns: 1fr; }
+  .hub-chat-box { height: 56vh; min-height: 360px; }
+}
 
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);

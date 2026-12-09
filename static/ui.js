@@ -113,7 +113,29 @@
         const res = await window.cinightApi("/api/chat/message", "POST", { message: text });
         const botDiv = document.createElement("div");
         botDiv.className = "msg msg-assistant";
-        botDiv.innerHTML = res.reply_html || "";
+        let receiptHtml = "";
+        if (res.receipts && res.receipts.length) {
+          const pills = res.receipts
+            .map((r) => {
+              if (r.outcome === "logged") {
+                return '<span class="badge badge-green">✓ Logged: ' + escapeHtml(r.title) + " (" + escapeHtml(r.sentiment) + ", " + escapeHtml(r.score) + "/10)</span>";
+              }
+              if (r.outcome === "saved" && r.rating) {
+                return '<span class="badge badge-green">✓ Rated: ' + escapeHtml(r.rating.title) + " (" + escapeHtml(r.rating.score) + "/10)</span>";
+              }
+              if (r.outcome === "rule_saved" && r.rule) {
+                return '<span class="badge badge-amber">✓ Rubric: ' + escapeHtml(r.rule.label) + " (" + escapeHtml(r.rule.weight) + ")</span>";
+              }
+              if (r.outcome === "pending_approval" || r.outcome === "waiting_for_finale") {
+                return '<span class="badge badge-amber">✓ Request: ' + escapeHtml(r.title) + " (" + escapeHtml(r.outcome) + ")</span>";
+              }
+              return "";
+            })
+            .filter(Boolean)
+            .join("");
+          if (pills) receiptHtml = '<div class="receipt-strip">' + pills + "</div>";
+        }
+        botDiv.innerHTML = (res.reply_html || "") + receiptHtml;
         box.appendChild(botDiv);
         const qEl = document.getElementById("chat-quota");
         if (qEl && res.chat_remaining !== undefined) {

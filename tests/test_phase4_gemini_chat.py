@@ -6,13 +6,16 @@ import respx
 from cinight.clients.gemini import TOOL_DECLARATIONS, FakeGeminiResult, GeminiRateLimitError
 
 
-def test_gemini_declares_strictly_two_commands_with_no_user_id_param():
+def test_gemini_declares_strictly_allowed_safe_commands_with_no_user_id_param():
     names = [t["name"] for t in TOOL_DECLARATIONS]
-    assert names == ["save_rating", "create_download_request"]
+    assert names == ["save_rating", "log_watched", "update_taste_rule", "create_download_request"]
     for decl in TOOL_DECLARATIONS:
         props = decl["parameters"]["properties"]
         assert "user_id" not in props
-        assert "tmdb_id" in props
+        assert not any(bad in decl["name"] for bad in ("delete", "shell", "exec", "radarr", "sonarr", "approve"))
+    assert "tmdb_id" in TOOL_DECLARATIONS[0]["parameters"]["properties"]
+    assert "tmdb_id" in TOOL_DECLARATIONS[1]["parameters"]["properties"]
+    assert "tmdb_id" in TOOL_DECLARATIONS[3]["parameters"]["properties"]
 
 
 @respx.mock
@@ -126,3 +129,136 @@ async def test_chat_2_commands_prompt_injection_xss_sanitization_and_429_quota(c
     assert r_429.status_code == 200
     assert r_429.json()["chat_remaining"] == 24
     assert "break" in r_429.json()["reply_html"].lower() or "busy" in r_429.json()["reply_html"].lower()
+
+
+@respx.mock
+async def test_chat_log_watched_outside_jellyfin_and_update_taste_rule(client, app):
+    respx.post("http://jellyfin.test:8096/Users/AuthenticateByName").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "User": {"Id": "jf-root", "Name": "root", "Policy": {"IsAdministrator": True}},
+                "AccessToken": "tok-root",
+            },
+        )
+    )
+    respx.post("http://jellyfin.test:8096/Sessions/Logout").mock(return_value=httpx.Response(204))
+    respx.get("https://api.themoviedb.org/3/search/movie").mock(
+        return_value=httpx.Response(
+            200,
+            json={"results": [{"id": 286217, "title": "The Martian", "release_date": "2015-10-02", "poster_path": "/m.jpg"}]},
+        )
+    )
+    respx.get("https://api.themoviedb.org/3/movie/286217").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": 286217,
+                "imdb_id": "tt3659388",
+                "title": "The Martian",
+                "original_language": "en",
+                "release_date": "2015-10-02",
+                "runtime": 141,
+                "poster_path": "/m.jpg",
+                "genres": [{"id": 878, "name": "Science Fiction"}],
+                "credits": {"crew": [{"job": "Director", "name": "Ridley Scott"}]},
+                "keywords": {"keywords": [{"name": "survival"}]},
+                "release_dates": {"results": []},
+            },
+        )
+    )
+    respx.get("https://api.themoviedb.org/3/search/tv").mock(
+        return_value=httpx.Response(
+            200,
+            json={"results": [{"id": 1396, "name": "Breaking Bad", "first_air_date": "2008-01-20", "poster_path": "/bb.jpg"}]},
+        )
+    )
+    respx.get("https://api.themoviedb.org/3/tv/1396").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": 1396,
+                "name": "Breaking Bad",
+                "original_language": "en",
+                "first_air_date": "2008-01-20",
+                "episode_run_time": [47],
+                "poster_path": "/bb.jpg",
+                "genres": [{"id": 18, "name": "Drama"}],
+                "created_by": [{"name": "Vince Gilligan"}],
+                "keywords": {"results": []},
+                "external_ids": {"tvdb_id": 81189, "imdb_id": "tt0903747"},
+                "status": "Ended",
+                "in_production": False,
+                "number_of_seasons": 5,
+                "seasons": [
+                    {"season_number": 1, "name": "Season 1", "episode_count": 7, "air_date": "2008-01-20"},
+                    {"season_number": 2, "name": "Season 2", "episode_count": 13, "air_date": "2009-03-08"},
+                ],
+            },
+        )
+    )
+
+    r_l = await client.post(
+        "/api/auth/login",
+        json={"username": "root", "password": "pw"},
+        headers={"Origin": "http://lacave:8088"},
+    )
+    hdr = {"X-CSRF-Token": r_l.json()["csrf_token"], "Origin": "http://lacave:8088"}
+
+    async def fake_generate(system_prompt, messages, tool_executor):
+        r1 = await tool_executor(
+            "log_watched",
+            {
+                "title": "The Martian",
+                "year": 2015,
+                "media_type": "movie",
+                "season_number": 0,
+                "sentiment": "liked",
+                "liked_traits": ["smart problem solving"],
+                "notes": "Watched in theater",
+            },
+        )
+        r2 = await tool_executor(
+            "log_watched",
+            {
+                "title": "Breaking Bad",
+                "media_type": "series",
+                "season_number": 1,
+                "season_end": 2,
+                "sentiment": "liked",
+                "score": 9,
+            },
+        )
+        r3 = await tool_executor(
+            "update_taste_rule",
+            {
+                "rule_type": "ddd_trigger",
+                "label": "cheating subplot",
+                "weight": -10,
+            },
+        )
+        return FakeGeminiResult(text="Logged all three to your Vault and Taste Rubric!", receipts=[r1, r2, r3])
+
+    app.state.gemini_client.run_turn = fake_generate
+
+    r_chat = await client.post(
+        "/api/chat/message",
+        json={"message": "I watched The Martian and liked it, watched Breaking Bad S1-S2 (9/10), and block cheating subplots"},
+        headers=hdr,
+    )
+    assert r_chat.status_code == 200
+    receipts = r_chat.json()["receipts"]
+    assert receipts[0]["outcome"] == "logged"
+    assert receipts[0]["score"] == 8
+    assert receipts[1]["outcome"] == "logged"
+    assert receipts[1]["seasons_logged"] == [1, 2]
+    assert receipts[2]["outcome"] == "rule_saved"
+    assert receipts[2]["rule"]["ddd_topic_id"] == 120
+
+    # Verify Vault now holds The Martian + Breaking Bad S1 & S2
+    vault_items = (await client.get("/api/vault")).json()["items"]
+    keys = {(i["title"], i["season_number"], i["score"]) for i in vault_items}
+    assert ("The Martian", 0, 8) in keys
+    assert ("Breaking Bad", 1, 9) in keys
+    assert ("Breaking Bad", 2, 9) in keys
+

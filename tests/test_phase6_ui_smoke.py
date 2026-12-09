@@ -36,3 +36,6 @@ async def test_all_html_pages_render_cleanly_with_csp_and_no_inline_js(client):
         csp = resp.headers.get("content-security-policy", "")
         assert "script-src 'self'" in csp
         assert "frame-ancestors 'none'" in csp
+        if route == "/":
+            assert "hub-layout" in html
+            assert "hub-sidebar" in html

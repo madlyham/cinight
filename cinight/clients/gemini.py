@@ -18,12 +18,14 @@ class FakeGeminiResult:
     receipts: list[dict[str, Any]] = field(default_factory=list)
 
 
-# Strictly 2 typed commands — ZERO user_id parameter, ZERO delete/shell/Arr commands.
+# Strictly 4 user-scoped safe commands — ZERO user_id param, ZERO delete/shell/Arr commands.
+ALLOWED_TOOL_NAMES = {"save_rating", "log_watched", "update_taste_rule", "create_download_request"}
+
 TOOL_DECLARATIONS: list[dict[str, Any]] = [
     {
         "name": "save_rating",
         "description": (
-            "Save or update a 1-10 rating, positive traits, and drop reasons for a movie installment "
+            "Save or update an explicit 1-10 rating, positive traits, and drop reasons for a movie installment "
             "or a specific TV season for the currently logged-in user."
         ),
         "parameters": {
@@ -52,6 +54,72 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
                 "notes": {"type": "STRING", "description": "Short 1-line note (max 280 chars)"},
             },
             "required": ["title", "media_type", "season_number", "score"],
+        },
+    },
+    {
+        "name": "log_watched",
+        "description": (
+            "Log a movie or TV season(s) that the user watched outside of Jellyfin (theater, Netflix, etc.), "
+            "recording whether they liked, disliked, felt neutral, or dropped it — with optional 1-10 score, "
+            "season range, liked traits, and drop reasons."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "title": {"type": "STRING", "description": "Movie or TV series title"},
+                "year": {"type": "INTEGER", "description": "Optional release year"},
+                "tmdb_id": {"type": "INTEGER", "description": "Optional exact TMDB ID when already known"},
+                "media_type": {"type": "STRING", "enum": ["movie", "series"]},
+                "season_number": {
+                    "type": "INTEGER",
+                    "description": "0 for movies; starting season number (>= 1) for TV series",
+                },
+                "season_end": {
+                    "type": "INTEGER",
+                    "description": "Optional ending season number for logging a watched TV season range (e.g. 1 to 3)",
+                },
+                "sentiment": {
+                    "type": "STRING",
+                    "enum": ["liked", "disliked", "neutral", "dropped"],
+                    "description": "Whether the user liked, disliked, felt neutral about, or dropped it",
+                },
+                "score": {
+                    "type": "INTEGER",
+                    "description": "Optional explicit 1-10 score; if omitted, derived from sentiment (liked=8, neutral=6, disliked=3, dropped=2)",
+                },
+                "liked_traits": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"},
+                    "description": "Up to 4 positive traits they liked",
+                },
+                "drop_reasons": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"},
+                    "description": "Up to 4 reasons they disliked or dropped it",
+                },
+                "notes": {"type": "STRING", "description": "Short 1-line note (max 280 chars)"},
+            },
+            "required": ["title", "media_type", "season_number", "sentiment"],
+        },
+    },
+    {
+        "name": "update_taste_rule",
+        "description": (
+            "Add or strengthen a personal preference rule in the user's Taste Rubric or Trope Firewall "
+            "(e.g. green_flag='strict game rules', anti_trope='snail pacing', ddd_trigger='cheating subplot')."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "rule_type": {"type": "STRING", "enum": ["green_flag", "anti_trope", "ddd_trigger"]},
+                "label": {"type": "STRING", "description": "Short lowercase trait or trope label (max 60 chars)"},
+                "weight": {
+                    "type": "INTEGER",
+                    "description": "Positive 1..10 for green_flag; negative -10..-1 for anti_trope or ddd_trigger",
+                },
+                "ddd_topic_id": {"type": "INTEGER", "description": "Optional DoesTheDogDie topic ID"},
+            },
+            "required": ["rule_type", "label", "weight"],
         },
     },
     {
@@ -138,7 +206,7 @@ class GeminiClient:
                 return FakeGeminiResult(text="I hit a blank response — try rephrasing that!", receipts=receipts)
 
             fn_calls = [p.function_call for p in cand.content.parts if getattr(p, "function_call", None)]
-            if not fn_calls or total_tool_calls >= 3:
+            if not fn_calls or total_tool_calls >= 6:
                 text_parts = [p.text for p in cand.content.parts if getattr(p, "text", None)]
                 final_text = "\n".join(text_parts).strip() or "Done!"
                 return FakeGeminiResult(text=final_text, receipts=receipts)
@@ -146,12 +214,12 @@ class GeminiClient:
             contents.append(cand.content)
             response_parts: list[types.Part] = []
             for fc in fn_calls:
-                if total_tool_calls >= 3:
+                if total_tool_calls >= 6:
                     break
                 total_tool_calls += 1
                 name = fc.name
                 args = dict(fc.args or {})
-                if name not in ("save_rating", "create_download_request"):
+                if name not in ALLOWED_TOOL_NAMES:
                     result = {"outcome": "rejected", "error": "Unsupported command"}
                 else:
                     result = await tool_executor(name, args)
