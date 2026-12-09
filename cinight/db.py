@@ -16,8 +16,6 @@ MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
 
 class DictRow(tuple):
-    __slots__ = ("_keys",)
-
     def __new__(cls, keys: tuple[str, ...], values: tuple[Any, ...]):
         obj = super().__new__(cls, values)
         obj._keys = keys
