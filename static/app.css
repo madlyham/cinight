@@ -45,23 +45,174 @@ a:hover { text-decoration: underline; }
 .hub-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;
-  gap: 1.1rem;
+  gap: 1.25rem;
   align-items: start;
 }
-.hub-main { min-width: 0; }
+.hub-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 96px);
+  min-height: 520px;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.1rem 0.2rem 0.7rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 0.35rem;
+}
+.chat-header h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.model-tracker-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  max-width: 100%;
+}
+.model-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px rgba(61, 220, 151, 0.65);
+  flex-shrink: 0;
+}
 .hub-chat-box {
-  height: calc(100vh - 235px);
-  min-height: 480px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 1rem;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  margin-bottom: 0.75rem;
+  gap: 0.85rem;
+  padding: 0.85rem 0.65rem 1rem 0.15rem;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  margin-bottom: 0.65rem;
 }
+.chat-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.55rem;
+  width: 100%;
+  background: #141822;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 22px;
+  padding: 0.48rem 0.55rem 0.48rem 1.05rem;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+.chat-composer:focus-within {
+  border-color: rgba(229, 169, 60, 0.48);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), 0 0 0 2px rgba(229, 169, 60, 0.12);
+  background: #161b27;
+}
+.chat-textarea {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  resize: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.94rem;
+  line-height: 1.45;
+  padding: 0.36rem 0.25rem;
+  min-height: calc(1.45em + 0.72rem);
+  max-height: calc(1.45em * 5 + 0.72rem);
+  overflow-y: hidden;
+  overflow-x: hidden;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+.chat-textarea:focus {
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+.chat-send-btn {
+  flex-shrink: 0;
+  align-self: flex-end;
+  cursor: pointer;
+  border: none;
+  background: var(--accent);
+  color: #111;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.86rem;
+  padding: 0.5rem 1rem;
+  border-radius: 16px;
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+.chat-send-btn:hover {
+  filter: brightness(1.08);
+}
+.chat-send-btn:active {
+  transform: scale(0.97);
+}
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+/* Themed transparent scrollbars, hidden until hover/focus */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.thin-scroll:hover,
+.thin-scroll:focus-within {
+  scrollbar-color: rgba(154, 164, 184, 0.34) transparent;
+}
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 999px;
+}
+.thin-scroll:hover::-webkit-scrollbar-thumb,
+.thin-scroll:focus-within::-webkit-scrollbar-thumb {
+  background-color: rgba(154, 164, 184, 0.32);
+}
+.thin-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(229, 169, 60, 0.58);
+}
+
 .hub-sidebar .card { padding: 0.85rem; }
 .hub-sidebar h2 { font-size: 0.94rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.55rem; }
 .mini-list { display: flex; flex-direction: column; gap: 0.45rem; }
@@ -76,7 +227,7 @@ a:hover { text-decoration: underline; }
 
 @media (max-width: 920px) {
   .hub-layout { grid-template-columns: 1fr; }
-  .hub-chat-box { height: 56vh; min-height: 360px; }
+  .hub-main { height: 74vh; min-height: 420px; }
 }
 
 .card {
@@ -131,10 +282,31 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
   padding: 0.8rem; background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
   margin-bottom: 0.75rem;
 }
-.msg { padding: 0.65rem 0.9rem; border-radius: 10px; max-width: 88%; font-size: 0.92rem; }
-.msg-user { align-self: flex-end; background: var(--accent-dim); border: 1px solid rgba(229,169,60,0.35); }
-.msg-assistant { align-self: flex-start; background: var(--surface-2); border: 1px solid var(--border); }
+.msg { padding: 0.72rem 1rem; border-radius: 16px; max-width: 84%; font-size: 0.93rem; line-height: 1.55; }
+.msg-user {
+  align-self: flex-end;
+  max-width: 76%;
+  background: var(--accent-dim);
+  border: 1px solid rgba(229, 169, 60, 0.28);
+  border-radius: 18px 18px 4px 18px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+.msg-assistant {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  border-radius: 18px 18px 18px 4px;
+}
 .msg p { margin: 0.25rem 0; }
+.msg-model-meta {
+  font-size: 0.72rem;
+  color: var(--muted);
+  opacity: 0.8;
+  margin-top: 0.42rem;
+  letter-spacing: 0.01em;
+}
 .msg-queued { opacity: 0.78; border-style: dashed; }
 .queued-pill {
   display: inline-block; margin-left: 0.45rem; padding: 0.08rem 0.45rem;

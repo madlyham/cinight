@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% if user %}<meta name="csrf-token" content="{{ user.csrf_token }}">{% endif %}
   <title>{% block title %}Cinight{% endblock %}</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/app.css?v=20261210">
   <script defer src="/static/vendor/htmx.min.js"></script>
   <script defer src="/static/vendor/chart.umd.min.js"></script>
-  <script defer src="/static/app.js"></script>
-  <script defer src="/static/ui.js"></script>
+  <script defer src="/static/app.js?v=20261210"></script>
+  <script defer src="/static/ui.js?v=20261210"></script>
 </head>
 <body>
   {% if user %}

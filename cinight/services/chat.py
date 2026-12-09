@@ -410,6 +410,8 @@ class ChatService:
                 }
 
             reply_html = sanitize_markdown_to_html(result.text)
+            provider = getattr(result, "provider", "") or ""
+            model = getattr(result, "model", "") or ""
             now = utc_now_iso()
             async with self.db.connect() as conn:
                 await conn.execute(
@@ -417,8 +419,8 @@ class ChatService:
                     (user.id, clean_msg, now),
                 )
                 await conn.execute(
-                    "INSERT INTO chat_messages(user_id, role, content, action_receipts_json, created_at) VALUES (?, 'assistant', ?, ?, ?)",
-                    (user.id, result.text, json.dumps(result.receipts), now),
+                    "INSERT INTO chat_messages(user_id, role, content, action_receipts_json, provider, model, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?)",
+                    (user.id, result.text, json.dumps(result.receipts), provider or None, model or None, now),
                 )
                 await conn.commit()
 
@@ -426,8 +428,8 @@ class ChatService:
                 "reply_html": reply_html,
                 "receipts": result.receipts,
                 "chat_remaining": remaining,
-                "provider": getattr(result, "provider", ""),
-                "model": getattr(result, "model", ""),
+                "provider": provider,
+                "model": model,
             }
 
     async def get_history(self, user_id: int, limit: int = 40) -> list[dict[str, Any]]:
@@ -435,7 +437,7 @@ class ChatService:
             rows = await (
                 await conn.execute(
                     """
-                    SELECT id, role, content, action_receipts_json, created_at
+                    SELECT id, role, content, action_receipts_json, provider, model, created_at
                     FROM chat_messages
                     WHERE user_id = ?
                     ORDER BY id DESC LIMIT ?
@@ -452,6 +454,8 @@ class ChatService:
                     "content": r["content"],
                     "html": sanitize_markdown_to_html(r["content"]) if r["role"] == "assistant" else None,
                     "receipts": json.loads(r["action_receipts_json"] or "[]"),
+                    "provider": r["provider"] or "",
+                    "model": r["model"] or "",
                     "created_at": r["created_at"],
                 }
             )

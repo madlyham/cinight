@@ -93,6 +93,28 @@
     }
   }
 
+  function updateModelTracker(provider, model) {
+    const label = document.getElementById("chat-model-label");
+    if (!label || !model) return;
+    label.textContent = model;
+    const pill = document.getElementById("chat-model-badge");
+    if (pill && provider) {
+      pill.dataset.provider = provider;
+    }
+  }
+
+  function autoResizeChatInput(el) {
+    if (!el) return;
+    el.style.height = "auto";
+    const cs = window.getComputedStyle(el);
+    const lh = parseFloat(cs.lineHeight) || 22;
+    const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const maxH = Math.ceil(lh * 5 + pad);
+    const nextH = Math.min(el.scrollHeight, maxH);
+    el.style.height = nextH + "px";
+    el.style.overflowY = el.scrollHeight > maxH ? "auto" : "hidden";
+  }
+
   function buildReceiptHtml(receipts) {
     if (!receipts || !receipts.length) return "";
     const pills = receipts
@@ -145,15 +167,18 @@
           const botDiv = document.createElement("div");
           botDiv.className = "msg msg-assistant";
           const providerTag =
-            res.provider && res.model
-              ? '<div class="muted" style="font-size:0.74rem; margin-top:0.35rem;">via ' +
-                escapeHtml(res.provider) +
+            res.model
+              ? '<div class="msg-model-meta">via ' +
+                escapeHtml(res.provider || "ai") +
                 " · " +
                 escapeHtml(res.model) +
                 "</div>"
               : "";
           botDiv.innerHTML = (res.reply_html || "") + buildReceiptHtml(res.receipts) + providerTag;
           thinkingDiv.replaceWith(botDiv);
+          if (res.model) {
+            updateModelTracker(res.provider || "", res.model);
+          }
           const qEl = document.getElementById("chat-quota");
           if (qEl && res.chat_remaining !== undefined) {
             qEl.textContent = res.chat_remaining + " msgs left today";
@@ -175,6 +200,20 @@
   window.addEventListener("DOMContentLoaded", function () {
     const box = document.getElementById("chat-box");
     if (box) box.scrollTop = box.scrollHeight;
+    const inp = document.getElementById("chat-input");
+    if (inp) {
+      autoResizeChatInput(inp);
+      inp.addEventListener("input", function () {
+        autoResizeChatInput(inp);
+      });
+      inp.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          const form = document.getElementById("chat-form");
+          if (form) form.requestSubmit();
+        }
+      });
+    }
   });
 
   document.addEventListener("submit", async function (e) {
@@ -203,6 +242,7 @@
       const text = inp.value.trim();
       if (!text) return;
       inp.value = "";
+      autoResizeChatInput(inp);
 
       const userDiv = document.createElement("div");
       userDiv.className = chatBusy ? "msg msg-user msg-queued" : "msg msg-user";
@@ -340,6 +380,7 @@
         const inp = document.getElementById("chat-input");
         if (inp) {
           inp.value = btn.dataset.text || "";
+          autoResizeChatInput(inp);
           inp.focus();
         }
       } else if (action === "dismiss-prompt") {

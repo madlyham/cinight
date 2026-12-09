@@ -34,20 +34,23 @@
 {% endif %}
 
 <div class="hub-layout">
-  <section class="card hub-main" style="margin-bottom:0;">
-    <div class="row" style="justify-content:space-between; margin-bottom:0.5rem;">
+  <section class="hub-main">
+    <div class="chat-header">
       <div class="row">
         <h2 style="margin:0;">Movie Night Partner</h2>
-        <span class="badge badge-gray">log watched · rate 1–10 · taste rules · request</span>
+        <span id="chat-model-badge" class="model-tracker-pill" title="{{ router_chain_title }}">
+          <span class="model-dot"></span>
+          <span id="chat-model-label">{% if active_model %}{{ active_model }}{% else %}No model{% endif %}</span>
+        </span>
       </div>
       <div class="row">
         <span class="badge badge-amber" id="chat-queue-badge" hidden></span>
         <span class="muted" id="chat-quota">{{ chat_remaining }} msgs left today</span>
-        <button type="button" class="btn btn-sm" data-action="clear-chat">Clear</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="clear-chat">Clear</button>
       </div>
     </div>
 
-    <div id="chat-box" class="hub-chat-box">
+    <div id="chat-box" class="hub-chat-box thin-scroll">
       {% if not messages %}
       <div class="msg msg-assistant">
         <p>Hey {{ user.username }}! Tell me movies or TV shows you watched outside Jellyfin (and whether you liked or dropped them), rate anything 1–10, set Trope Firewall dealbreakers, or ask for a pitch tonight.</p>
@@ -61,16 +64,19 @@
           <div class="receipt-strip">
             {% for r in m.receipts %}
               {% if r.outcome == 'logged' %}
-              <span class="badge badge-green">✓ Logged: {{ r.title }} ({{ r.sentiment }}, {{ r.score }}/10)</span>
+              <span class="badge badge-green">Logged: {{ r.title }} ({{ r.sentiment }}, {{ r.score }}/10)</span>
               {% elif r.outcome == 'saved' and r.rating %}
-              <span class="badge badge-green">✓ Rated: {{ r.rating.title }} ({{ r.rating.score }}/10)</span>
+              <span class="badge badge-green">Rated: {{ r.rating.title }} ({{ r.rating.score }}/10)</span>
               {% elif r.outcome == 'rule_saved' and r.rule %}
-              <span class="badge badge-amber">✓ Rubric: {{ r.rule.label }} ({{ r.rule.weight }})</span>
+              <span class="badge badge-amber">Rubric: {{ r.rule.label }} ({{ r.rule.weight }})</span>
               {% elif r.outcome in ('pending_approval', 'waiting_for_finale') %}
-              <span class="badge badge-amber">✓ Request: {{ r.title }} ({{ r.outcome }})</span>
+              <span class="badge badge-amber">Request: {{ r.title }} ({{ r.outcome }})</span>
               {% endif %}
             {% endfor %}
           </div>
+          {% endif %}
+          {% if m.model %}
+          <div class="msg-model-meta">via {{ m.provider or 'ai' }} · {{ m.model }}</div>
           {% endif %}
         {% else %}
           {{ m.content }}
@@ -79,9 +85,9 @@
       {% endfor %}
     </div>
 
-    <form id="chat-form" class="row">
-      <input id="chat-input" type="text" placeholder="e.g. 'I watched Interstellar outside Jellyfin and loved it', 'Block cheating subplots', or 'Pitch me a thriller tonight'..." maxlength="2000" style="flex:1;" required>
-      <button type="submit" class="btn btn-primary">Send</button>
+    <form id="chat-form" class="chat-composer">
+      <textarea id="chat-input" class="chat-textarea thin-scroll" rows="1" maxlength="2000" aria-label="Message Movie Night Partner" required></textarea>
+      <button type="submit" class="chat-send-btn" aria-label="Send message" title="Send (Enter)">Send</button>
     </form>
   </section>
 
