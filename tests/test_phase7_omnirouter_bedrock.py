@@ -508,3 +508,53 @@ async def test_chat_endpoint_fails_over_to_bedrock_and_health_exposes_safe_route
             assert r_all_down.status_code == 200
             assert r_all_down.json()["chat_remaining"] == 24
             assert "busy" in r_all_down.json()["reply_html"].lower() or "unavailable" in r_all_down.json()["reply_html"].lower()
+
+
+async def test_bedrock_converse_retries_without_temperature_when_model_forbids_it():
+    seen_inf_configs: list[dict[str, Any]] = []
+
+    class KimiLikeRuntime:
+        def converse(self, **kwargs):
+            inf = dict(kwargs["inferenceConfig"])
+            seen_inf_configs.append(inf)
+            if "temperature" in inf:
+                raise _client_error(
+                    "ValidationException",
+                    "This model doesn't support the temperature field. Remove temperature and try again.",
+                )
+            return {
+                "stopReason": "end_turn",
+                "output": {
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {"reasoningContent": {"reasoningText": {"text": "thinking"}}},
+                            {"text": "Xin chao! Thu xem Burning (2018)."},
+                        ],
+                    }
+                },
+            }
+
+    client = BedrockConverseClient(
+        region="ap-southeast-2",
+        model_id="global.moonshotai.kimi-k3",
+        max_tokens=1536,
+        runtime_client=KimiLikeRuntime(),
+    )
+
+    async def noop_exec(name, args):
+        return {}
+
+    r1 = await client.run_turn("sys", [{"role": "user", "content": "hi"}], noop_exec)
+    assert r1.text == "Xin chao! Thu xem Burning (2018)."
+    assert len(seen_inf_configs) == 2
+    assert "temperature" in seen_inf_configs[0]
+    assert "temperature" not in seen_inf_configs[1]
+    assert seen_inf_configs[1]["maxTokens"] == 1536
+
+    # Subsequent calls remember temperature is unsupported and omit it on the first try
+    r2 = await client.run_turn("sys", [{"role": "user", "content": "hi again"}], noop_exec)
+    assert r2.text == "Xin chao! Thu xem Burning (2018)."
+    assert len(seen_inf_configs) == 3
+    assert "temperature" not in seen_inf_configs[2]
+

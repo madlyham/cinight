@@ -126,6 +126,7 @@ class BedrockConverseClient:
         self._runtime_client = runtime_client
         self._session_factory = session_factory or boto3.Session
         self._client_lock = threading.Lock()
+        self._supports_temperature = True
         self._tool_config = build_bedrock_tool_config(TOOL_DECLARATIONS)
 
     @property
@@ -165,7 +166,19 @@ class BedrockConverseClient:
         except ClientError as exc:
             err = exc.response.get("Error", {})
             code = str(err.get("Code") or "ClientError")
+            message = str(err.get("Message") or "")
             status_code = int(exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") or 0)
+            if (
+                code == "ValidationException"
+                and "temperature" in message.lower()
+                and "temperature" in (payload.get("inferenceConfig") or {})
+            ):
+                self._supports_temperature = False
+                retry_payload = dict(payload)
+                retry_inf = dict(payload["inferenceConfig"])
+                retry_inf.pop("temperature", None)
+                retry_payload["inferenceConfig"] = retry_inf
+                return await self._invoke_converse(retry_payload)
             if code in _RATE_LIMIT_CODES or status_code == 429:
                 raise LLMRateLimitError(f"Bedrock throttled ({code})") from exc
             if code in _TRANSIENT_CODES or status_code >= 500:
@@ -192,14 +205,14 @@ class BedrockConverseClient:
         total_tool_calls = 0
 
         for _round in range(3):
+            inf_config: dict[str, Any] = {"maxTokens": self.max_tokens}
+            if self._supports_temperature:
+                inf_config["temperature"] = 0.6
             payload: dict[str, Any] = {
                 "modelId": self.model_id,
                 "messages": converse_messages,
                 "system": [{"text": system_prompt}],
-                "inferenceConfig": {
-                    "maxTokens": self.max_tokens,
-                    "temperature": 0.6,
-                },
+                "inferenceConfig": inf_config,
                 "toolConfig": self._tool_config,
             }
             response = await self._invoke_converse(payload)

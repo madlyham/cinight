@@ -29,8 +29,8 @@ class Settings(BaseSettings):
     aws_secret_access_key: str = ""
     aws_session_token: str = ""
     bedrock_use_default_credentials: bool = False
-    bedrock_model_id: str = "deepseek.v3.2"
-    bedrock_fallback_model_id: str = "apac.amazon.nova-pro-v1:0"
+    bedrock_model_id: str = "global.moonshotai.kimi-k3"
+    bedrock_fallback_model_id: str = "qwen.qwen3-235b-a22b-2507-v1:0"
     bedrock_max_tokens: int = 1536
 
     openai_compat_base_url: str = ""
