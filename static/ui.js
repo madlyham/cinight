@@ -105,14 +105,23 @@
 
   function autoResizeChatInput(el) {
     if (!el) return;
+    const prevScrollTop = el.scrollTop;
+    const atBottom = el.selectionStart === el.value.length;
     el.style.height = "auto";
     const cs = window.getComputedStyle(el);
     const lh = parseFloat(cs.lineHeight) || 22;
     const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-    const maxH = Math.ceil(lh * 5 + pad);
-    const nextH = Math.min(el.scrollHeight, maxH);
+    const bdr = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    const maxH = Math.ceil(lh * 5 + pad + bdr);
+    const contentH = el.scrollHeight + bdr;
+    const nextH = Math.min(contentH, maxH);
     el.style.height = nextH + "px";
-    el.style.overflowY = el.scrollHeight > maxH ? "auto" : "hidden";
+    if (contentH > maxH) {
+      el.style.overflowY = "auto";
+      el.scrollTop = atBottom ? el.scrollHeight : prevScrollTop;
+    } else {
+      el.style.overflowY = "hidden";
+    }
   }
 
   function buildReceiptHtml(receipts) {

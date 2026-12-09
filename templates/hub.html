@@ -57,31 +57,31 @@
       </div>
       {% endif %}
       {% for m in messages %}
-      <div class="msg {{ 'msg-user' if m.role == 'user' else 'msg-assistant' }}">
-        {% if m.role == 'assistant' %}
-          {{ m.html | safe }}
-          {% if m.receipts %}
-          <div class="receipt-strip">
-            {% for r in m.receipts %}
-              {% if r.outcome == 'logged' %}
-              <span class="badge badge-green">Logged: {{ r.title }} ({{ r.sentiment }}, {{ r.score }}/10)</span>
-              {% elif r.outcome == 'saved' and r.rating %}
-              <span class="badge badge-green">Rated: {{ r.rating.title }} ({{ r.rating.score }}/10)</span>
-              {% elif r.outcome == 'rule_saved' and r.rule %}
-              <span class="badge badge-amber">Rubric: {{ r.rule.label }} ({{ r.rule.weight }})</span>
-              {% elif r.outcome in ('pending_approval', 'waiting_for_finale') %}
-              <span class="badge badge-amber">Request: {{ r.title }} ({{ r.outcome }})</span>
-              {% endif %}
-            {% endfor %}
-          </div>
-          {% endif %}
-          {% if m.model %}
-          <div class="msg-model-meta">via {{ m.provider or 'ai' }} · {{ m.model }}</div>
-          {% endif %}
-        {% else %}
-          {{ m.content }}
+      {% if m.role == 'assistant' %}
+      <div class="msg msg-assistant">
+        {{ m.html | safe }}
+        {% if m.receipts %}
+        <div class="receipt-strip">
+          {% for r in m.receipts %}
+            {% if r.outcome == 'logged' %}
+            <span class="badge badge-green">Logged: {{ r.title }} ({{ r.sentiment }}, {{ r.score }}/10)</span>
+            {% elif r.outcome == 'saved' and r.rating %}
+            <span class="badge badge-green">Rated: {{ r.rating.title }} ({{ r.rating.score }}/10)</span>
+            {% elif r.outcome == 'rule_saved' and r.rule %}
+            <span class="badge badge-amber">Rubric: {{ r.rule.label }} ({{ r.rule.weight }})</span>
+            {% elif r.outcome in ('pending_approval', 'waiting_for_finale') %}
+            <span class="badge badge-amber">Request: {{ r.title }} ({{ r.outcome }})</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% if m.model %}
+        <div class="msg-model-meta">via {{ m.provider or 'ai' }} · {{ m.model }}</div>
         {% endif %}
       </div>
+      {% else %}
+      <div class="msg msg-user">{{ m.content }}</div>
+      {% endif %}
       {% endfor %}
     </div>
 

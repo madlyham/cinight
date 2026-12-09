@@ -123,3 +123,47 @@ async def test_chat_persists_provider_and_model_in_history_and_renders_after_rel
     assert r_hub.status_code == 200
     assert "global.moonshotai.kimi-k3" in r_hub.text
     assert "msg-model-meta" in r_hub.text
+
+
+@respx.mock
+async def test_user_bubble_no_extra_whitespace_sharp_composer_and_scroll_past_5_lines(client, app):
+    _mock_root_login()
+    r_l = await client.post(
+        "/api/auth/login",
+        json={"username": "root", "password": "pw"},
+        headers={"Origin": "http://lacave:8088"},
+    )
+    hdr = {"X-CSRF-Token": r_l.json()["csrf_token"], "Origin": "http://lacave:8088"}
+
+    async def fake_reply(system_prompt, messages, tool_executor):
+        return FakeGeminiResult(text="Noted.", receipts=[], provider="gemini", model="gemini-4-hydrogen")
+
+    app.state.gemini_client.run_turn = fake_reply
+    r_post = await client.post("/api/chat/message", json={"message": "Hello Cinight"}, headers=hdr)
+    assert r_post.status_code == 200
+
+    # Reloaded user bubble must have ZERO leading/trailing Jinja whitespace inside div
+    html = (await client.get("/")).text
+    assert '<div class="msg msg-user">Hello Cinight</div>' in html
+
+    # Sharp corners (border-radius: 0) on textarea and Send button, beside each other (not rounded capsule)
+    css = (await client.get("/static/app.css")).text
+    assert "border-radius: 0;" in css
+    m_comp = re.search(r"\.chat-composer\s*\{([^}]*)\}", css)
+    assert m_comp is not None
+    assert "background: transparent" in m_comp.group(1)
+    assert "border: none" in m_comp.group(1)
+
+    m_ta = re.search(r"\.chat-textarea\s*\{([^}]*)\}", css)
+    assert m_ta is not None
+    assert "border-radius: 0" in m_ta.group(1)
+
+    m_btn = re.search(r"\.chat-send-btn\s*\{([^}]*)\}", css)
+    assert m_btn is not None
+    assert "border-radius: 0" in m_btn.group(1)
+
+    # Auto-resize preserves/tracks scrollTop when content exceeds 5 lines so typing never gets stuck/hidden
+    js = (await client.get("/static/ui.js")).text
+    assert "scrollTop" in js
+    assert "prevScrollTop" in js
+
