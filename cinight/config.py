@@ -39,6 +39,8 @@ class Settings(BaseSettings):
 
     llm_temp_cooldown_seconds: int = 60
     llm_rate_limit_cooldown_seconds: int = 120
+    gemini_timeout_seconds: int = 18
+    llm_slot_timeout_seconds: int = 45
 
     # Metadata & Trope APIs
     tmdb_api_read_token: str = ""

@@ -20,6 +20,7 @@ from cinight.auth import (
 )
 from cinight.clients.jellyfin import JellyfinAuthError, JellyfinUnreachableError
 from cinight.config import utc_now_iso
+from cinight.services.chat import describe_active_model
 
 
 router = APIRouter()
@@ -323,6 +324,28 @@ async def api_chat_history(
     user: CurrentUser = Depends(require_api_user),
 ) -> dict[str, Any]:
     return {"messages": await request.app.state.chat_service.get_history(user.id, limit=limit)}
+
+
+@router.get("/api/chat/status")
+async def api_chat_status(
+    request: Request,
+    user: CurrentUser = Depends(require_api_user),
+) -> dict[str, Any]:
+    chat_svc = request.app.state.chat_service
+    in_flight = chat_svc.get_in_flight_info(user.id)
+    remaining = await chat_svc.get_remaining_quota(user.id)
+    hist = await chat_svc.get_history(user.id, limit=1)
+    latest = hist[-1] if hist else None
+    llm_router = getattr(request.app.state, "llm_router", None)
+    active_provider, active_model, _ = describe_active_model(llm_router, hist)
+    return {
+        "in_flight": in_flight is not None,
+        "started_at": in_flight["started_at"] if in_flight else None,
+        "chat_remaining": remaining,
+        "latest_message": latest,
+        "active_provider": active_provider,
+        "active_model": active_model,
+    }
 
 
 @router.post("/api/chat/clear", status_code=204)

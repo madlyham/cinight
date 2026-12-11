@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from cinight.auth import CurrentUser, resolve_session_user
+from cinight.services.chat import describe_active_model
 
 
 router = APIRouter()
@@ -60,29 +61,9 @@ async def page_hub(request: Request) -> Response:
         ]
 
     llm_router = getattr(request.app.state, "llm_router", None)
-    router_snap = llm_router.status_snapshot() if llm_router else {"providers": []}
-    configured_slots = [p for p in router_snap.get("providers", []) if p.get("status") != "unconfigured"]
-    ready_slots = [p for p in configured_slots if p.get("status") == "ready"]
-
-    active_provider = ""
-    active_model = ""
-    for msg in reversed(messages):
-        if msg["role"] == "assistant" and msg.get("model"):
-            active_provider = msg.get("provider") or ""
-            active_model = msg["model"]
-            break
-    if not active_model:
-        pick = ready_slots[0] if ready_slots else (configured_slots[0] if configured_slots else None)
-        if pick:
-            active_provider = pick.get("provider") or ""
-            active_model = pick.get("model") or ""
-
-    chain_models = [p["model"] for p in configured_slots if p.get("model")]
-    router_chain_title = (
-        "Failover chain: " + " -> ".join(chain_models)
-        if chain_models
-        else "No AI provider configured"
-    )
+    active_provider, active_model, router_chain_title = describe_active_model(llm_router, messages)
+    chat_in_flight = request.app.state.chat_service.is_in_flight(user.id)
+    last_message_id = int(messages[-1]["id"]) if messages else 0
 
     return request.app.state.templates.TemplateResponse(
         request,
@@ -96,6 +77,8 @@ async def page_hub(request: Request) -> Response:
             "active_provider": active_provider,
             "active_model": active_model,
             "router_chain_title": router_chain_title,
+            "chat_in_flight": chat_in_flight,
+            "last_message_id": last_message_id,
             "whats_new": whats_new,
             "mid_watch": radar["mid_watch"][:4],
             "ready_to_binge": radar["ready_to_binge"][:4],

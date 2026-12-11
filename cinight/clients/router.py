@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 import logging
 import math
@@ -31,6 +32,7 @@ class ProviderSlot:
     provider: str
     model: str
     client: Any
+    timeout_seconds: float | None = None
     cooldown_until: float = 0.0
     consecutive_failures: int = 0
     successes: int = 0
@@ -142,27 +144,36 @@ class OmniRouter:
         for slot in candidates:
             attempted_total += 1
             try:
-                result = await slot.client.run_turn(system_prompt, messages, tool_executor)
+                coro = slot.client.run_turn(system_prompt, messages, tool_executor)
+                if slot.timeout_seconds and slot.timeout_seconds > 0:
+                    result = await asyncio.wait_for(coro, timeout=slot.timeout_seconds)
+                else:
+                    result = await coro
+            except asyncio.TimeoutError as exc:
+                last_exc = exc
+                cd = self._mark_failure(slot, self.temp_cooldown_seconds, "timeout")
+                logger.warning("OmniRouter slot %s (%s) timed out after %.1fs; cooling down %.0fs", slot.name, slot.model, slot.timeout_seconds or 0.0, cd)
+                continue
             except LLMProviderConfigError as exc:
                 last_exc = exc
-                self._mark_failure(slot, self.config_cooldown_seconds, f"config_error: {exc.__class__.__name__}")
-                logger.warning("OmniRouter slot %s (%s) config/access error; cooling down %.0fs", slot.name, slot.model, self.config_cooldown_seconds)
+                cd = self._mark_failure(slot, self.config_cooldown_seconds, f"config_error: {exc.__class__.__name__}")
+                logger.warning("OmniRouter slot %s (%s) config/access error; cooling down %.0fs", slot.name, slot.model, cd)
                 continue
             except GeminiRateLimitError as exc:
                 last_exc = exc
                 attempted_rate_limits += 1
-                self._mark_failure(slot, self.rate_limit_cooldown_seconds, "rate_limited")
-                logger.warning("OmniRouter slot %s (%s) rate limited; cooling down %.0fs", slot.name, slot.model, self.rate_limit_cooldown_seconds)
+                cd = self._mark_failure(slot, self.rate_limit_cooldown_seconds, "rate_limited")
+                logger.warning("OmniRouter slot %s (%s) rate limited; cooling down %.0fs", slot.name, slot.model, cd)
                 continue
             except GeminiTemporaryError as exc:
                 last_exc = exc
-                self._mark_failure(slot, self.temp_cooldown_seconds, "temporary_error")
-                logger.warning("OmniRouter slot %s (%s) temporary failure; cooling down %.0fs", slot.name, slot.model, self.temp_cooldown_seconds)
+                cd = self._mark_failure(slot, self.temp_cooldown_seconds, "temporary_error")
+                logger.warning("OmniRouter slot %s (%s) temporary failure; cooling down %.0fs", slot.name, slot.model, cd)
                 continue
             except Exception as exc:
                 last_exc = exc
-                self._mark_failure(slot, self.temp_cooldown_seconds, f"unexpected: {exc.__class__.__name__}")
-                logger.warning("OmniRouter slot %s (%s) unexpected error (%s); cooling down %.0fs", slot.name, slot.model, exc.__class__.__name__, self.temp_cooldown_seconds)
+                cd = self._mark_failure(slot, self.temp_cooldown_seconds, f"unexpected: {exc.__class__.__name__}")
+                logger.warning("OmniRouter slot %s (%s) unexpected error (%s); cooling down %.0fs", slot.name, slot.model, exc.__class__.__name__, cd)
                 continue
 
             slot.cooldown_until = 0.0
@@ -179,22 +190,35 @@ class OmniRouter:
             raise LLMRateLimitError("All configured LLM providers are currently rate limited") from last_exc
         raise LLMTemporaryError("All configured LLM providers are temporarily unavailable") from last_exc
 
-    def _mark_failure(self, slot: ProviderSlot, cooldown_seconds: float, reason: str) -> None:
+    def _mark_failure(self, slot: ProviderSlot, base_cooldown_seconds: float, reason: str) -> float:
         slot.failures += 1
         slot.consecutive_failures += 1
         slot.last_error = reason[:80]
-        slot.cooldown_until = self._now() + cooldown_seconds
+        multiplier = 2 ** min(slot.consecutive_failures - 1, 4)
+        cooldown = min(max(base_cooldown_seconds, 600.0), base_cooldown_seconds * multiplier)
+        slot.cooldown_until = self._now() + cooldown
+        return cooldown
 
 
 def build_omni_router(cfg: Settings, http_client: httpx.AsyncClient) -> OmniRouter:
     slots: list[ProviderSlot] = []
+    gemini_timeout = max(3.0, float(cfg.gemini_timeout_seconds))
+    gemini_slot_timeout = max(25.0, gemini_timeout + 10.0)
+    other_slot_timeout = max(10.0, float(cfg.llm_slot_timeout_seconds))
 
     slots.append(
         ProviderSlot(
             name="gemini_primary",
             provider="gemini",
             model=cfg.gemini_model,
-            client=GeminiClient(cfg.gemini_api_key, cfg.gemini_model, fallback_model=""),
+            client=GeminiClient(
+                cfg.gemini_api_key,
+                cfg.gemini_model,
+                fallback_model="",
+                timeout_seconds=gemini_timeout,
+                max_attempts=1,
+            ),
+            timeout_seconds=gemini_slot_timeout,
         )
     )
 
@@ -204,7 +228,14 @@ def build_omni_router(cfg: Settings, http_client: httpx.AsyncClient) -> OmniRout
                 name="gemini_fallback",
                 provider="gemini",
                 model=cfg.gemini_fallback_model,
-                client=GeminiClient(cfg.gemini_api_key, cfg.gemini_fallback_model, fallback_model=""),
+                client=GeminiClient(
+                    cfg.gemini_api_key,
+                    cfg.gemini_fallback_model,
+                    fallback_model="",
+                    timeout_seconds=gemini_timeout,
+                    max_attempts=1,
+                ),
+                timeout_seconds=gemini_slot_timeout,
             )
         )
 
@@ -222,6 +253,7 @@ def build_omni_router(cfg: Settings, http_client: httpx.AsyncClient) -> OmniRout
                 aws_session_token=cfg.aws_session_token,
                 use_default_credentials=cfg.bedrock_use_default_credentials,
             ),
+            timeout_seconds=other_slot_timeout,
         )
     )
 
@@ -240,6 +272,7 @@ def build_omni_router(cfg: Settings, http_client: httpx.AsyncClient) -> OmniRout
                     aws_session_token=cfg.aws_session_token,
                     use_default_credentials=cfg.bedrock_use_default_credentials,
                 ),
+                timeout_seconds=other_slot_timeout,
             )
         )
 
@@ -255,6 +288,7 @@ def build_omni_router(cfg: Settings, http_client: httpx.AsyncClient) -> OmniRout
                 http_client=http_client,
                 max_tokens=cfg.bedrock_max_tokens,
             ),
+            timeout_seconds=other_slot_timeout,
         )
     )
 

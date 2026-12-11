@@ -50,7 +50,7 @@
       </div>
     </div>
 
-    <div id="chat-box" class="hub-chat-box thin-scroll">
+    <div id="chat-box" class="hub-chat-box thin-scroll" data-last-message-id="{{ last_message_id or 0 }}">
       {% if not messages %}
       <div class="msg msg-assistant">
         <p>Hey {{ user.username }}! Tell me movies or TV shows you watched outside Jellyfin (and whether you liked or dropped them), rate anything 1–10, set Trope Firewall dealbreakers, or ask for a pitch tonight.</p>
@@ -58,7 +58,8 @@
       {% endif %}
       {% for m in messages %}
       {% if m.role == 'assistant' %}
-      <div class="msg msg-assistant">
+      {% set is_sys_err = (m.provider == 'system' or m.model == 'error') %}
+      <div class="msg msg-assistant{% if is_sys_err %} msg-error{% endif %}">
         {{ m.html | safe }}
         {% if m.receipts %}
         <div class="receipt-strip">
@@ -75,7 +76,7 @@
           {% endfor %}
         </div>
         {% endif %}
-        {% if m.model %}
+        {% if m.model and not is_sys_err %}
         <div class="msg-model-meta">via {{ m.provider or 'ai' }} · {{ m.model }}</div>
         {% endif %}
       </div>
@@ -83,6 +84,12 @@
       <div class="msg msg-user">{{ m.content }}</div>
       {% endif %}
       {% endfor %}
+      {% if chat_in_flight %}
+      <div id="chat-in-flight-bubble" class="msg msg-assistant msg-thinking" aria-live="polite" aria-label="Cinight is thinking">
+        <span class="typing-dots"><span></span><span></span><span></span></span>
+        <span class="muted" style="margin-left:0.5rem; font-size:0.8rem;">Still working on your reply...</span>
+      </div>
+      {% endif %}
     </div>
 
     <form id="chat-form" class="chat-composer">

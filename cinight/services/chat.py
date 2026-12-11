@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 import json
+import logging
+import time
 from typing import Any
 
 from cinight.auth import CurrentUser
@@ -21,12 +23,44 @@ from cinight.services.requests import RequestService
 from cinight.services.taste import TasteService
 
 
+logger = logging.getLogger("cinight.chat")
+
 SENTIMENT_DEFAULT_SCORES = {
     "liked": 8,
     "neutral": 6,
     "disliked": 3,
     "dropped": 2,
 }
+
+
+def describe_active_model(llm_router: Any, messages: list[dict[str, Any]]) -> tuple[str, str, str]:
+    """Return (active_provider, active_model, router_chain_title), ignoring system error banners."""
+    router_snap = llm_router.status_snapshot() if llm_router else {"providers": []}
+    configured_slots = [p for p in router_snap.get("providers", []) if p.get("status") != "unconfigured"]
+    ready_slots = [p for p in configured_slots if p.get("status") == "ready"]
+
+    active_provider = ""
+    active_model = ""
+    for msg in reversed(messages):
+        if msg["role"] == "assistant" and msg.get("model"):
+            if msg.get("provider") == "system" or msg.get("model") == "error":
+                continue
+            active_provider = msg.get("provider") or ""
+            active_model = msg["model"]
+            break
+    if not active_model:
+        pick = ready_slots[0] if ready_slots else (configured_slots[0] if configured_slots else None)
+        if pick:
+            active_provider = pick.get("provider") or ""
+            active_model = pick.get("model") or ""
+
+    chain_models = [p["model"] for p in configured_slots if p.get("model")]
+    chain_title = (
+        "Failover chain: " + " -> ".join(chain_models)
+        if chain_models
+        else "No AI provider configured"
+    )
+    return active_provider, active_model, chain_title
 
 
 class ChatService:
@@ -48,6 +82,14 @@ class ChatService:
         self.requests = requests
         self.settings = settings
         self._user_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._in_flight: dict[int, dict[str, Any]] = {}
+
+    def is_in_flight(self, user_id: int) -> bool:
+        return user_id in self._in_flight
+
+    def get_in_flight_info(self, user_id: int) -> dict[str, Any] | None:
+        info = self._in_flight.get(user_id)
+        return dict(info) if info is not None else None
 
     async def get_remaining_quota(self, user_id: int) -> int:
         today = self.settings.local_today_str()
@@ -238,21 +280,30 @@ class ChatService:
                     "chat_remaining": 0,
                 }
 
-            # Load clean text-only replay window (last 12 messages)
+            # Load clean text-only replay window (last 12 non-system messages), then persist user msg immediately
+            now_start = utc_now_iso()
             async with self.db.connect() as conn:
                 hist_rows = await (
                     await conn.execute(
                         """
                         SELECT role, content FROM chat_messages
-                        WHERE user_id = ?
+                        WHERE user_id = ? AND COALESCE(provider, '') != 'system'
                         ORDER BY id DESC LIMIT 12
                         """,
                         (user.id,),
                     )
                 ).fetchall()
+                cur = await conn.execute(
+                    "INSERT INTO chat_messages(user_id, role, content, action_receipts_json, created_at) VALUES (?, 'user', ?, '[]', ?)",
+                    (user.id, clean_msg, now_start),
+                )
+                user_msg_id = int(cur.lastrowid or 0)
+                await conn.commit()
+
             history = [{"role": r["role"], "content": r["content"]} for r in reversed(hist_rows)]
             history.append({"role": "user", "content": clean_msg})
             system_prompt = await self._build_system_prompt(user)
+            self._in_flight[user.id] = {"user_message_id": user_msg_id, "started_at": now_start}
 
             async def tool_executor(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
                 if tool_name == "update_taste_rule":
@@ -388,49 +439,83 @@ class ChatService:
 
                 return {"outcome": "rejected", "error": "Unsupported command"}
 
+            t0 = time.monotonic()
             try:
-                result = await self.gemini.run_turn(system_prompt, history, tool_executor)
-            except GeminiRateLimitError:
-                remaining = await self._refund_quota(user.id)
-                return {
-                    "reply_html": sanitize_markdown_to_html(
-                        "Movie Night Partner is taking a quick break (free-tier rate limit). Your Vault, Taste Map, Series Radar, and Requests still work normally!"
-                    ),
-                    "receipts": [],
-                    "chat_remaining": remaining,
-                }
-            except GeminiTemporaryError:
-                remaining = await self._refund_quota(user.id)
-                return {
-                    "reply_html": sanitize_markdown_to_html(
-                        "All configured AI providers are temporarily busy — your daily quota was not charged. Try sending that again in a few seconds!"
-                    ),
-                    "receipts": [],
-                    "chat_remaining": remaining,
-                }
+                try:
+                    result = await self.gemini.run_turn(system_prompt, history, tool_executor)
+                except GeminiRateLimitError:
+                    remaining = await self._refund_quota(user.id)
+                    err_text = (
+                        "Movie Night Partner is taking a quick break (rate limit). "
+                        "Your Vault, Taste Map, Series Radar, and Requests still work normally!"
+                    )
+                    err_now = utc_now_iso()
+                    async with self.db.connect() as conn:
+                        await conn.execute(
+                            "INSERT INTO chat_messages(user_id, role, content, action_receipts_json, provider, model, created_at) VALUES (?, 'assistant', ?, '[]', 'system', 'error', ?)",
+                            (user.id, err_text, err_now),
+                        )
+                        await conn.commit()
+                    return {
+                        "reply_html": sanitize_markdown_to_html(err_text),
+                        "receipts": [],
+                        "chat_remaining": remaining,
+                        "provider": "system",
+                        "model": "error",
+                        "is_error": True,
+                    }
+                except GeminiTemporaryError:
+                    remaining = await self._refund_quota(user.id)
+                    err_text = (
+                        "All configured AI providers are temporarily busy — "
+                        "your daily quota was not charged. Try sending that again in a few seconds!"
+                    )
+                    err_now = utc_now_iso()
+                    async with self.db.connect() as conn:
+                        await conn.execute(
+                            "INSERT INTO chat_messages(user_id, role, content, action_receipts_json, provider, model, created_at) VALUES (?, 'assistant', ?, '[]', 'system', 'error', ?)",
+                            (user.id, err_text, err_now),
+                        )
+                        await conn.commit()
+                    return {
+                        "reply_html": sanitize_markdown_to_html(err_text),
+                        "receipts": [],
+                        "chat_remaining": remaining,
+                        "provider": "system",
+                        "model": "error",
+                        "is_error": True,
+                    }
 
-            reply_html = sanitize_markdown_to_html(result.text)
-            provider = getattr(result, "provider", "") or ""
-            model = getattr(result, "model", "") or ""
-            now = utc_now_iso()
-            async with self.db.connect() as conn:
-                await conn.execute(
-                    "INSERT INTO chat_messages(user_id, role, content, action_receipts_json, created_at) VALUES (?, 'user', ?, '[]', ?)",
-                    (user.id, clean_msg, now),
-                )
-                await conn.execute(
-                    "INSERT INTO chat_messages(user_id, role, content, action_receipts_json, provider, model, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?)",
-                    (user.id, result.text, json.dumps(result.receipts), provider or None, model or None, now),
-                )
-                await conn.commit()
+                reply_html = sanitize_markdown_to_html(result.text)
+                provider = getattr(result, "provider", "") or ""
+                model = getattr(result, "model", "") or ""
+                now = utc_now_iso()
+                async with self.db.connect() as conn:
+                    cur_a = await conn.execute(
+                        "INSERT INTO chat_messages(user_id, role, content, action_receipts_json, provider, model, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?)",
+                        (user.id, result.text, json.dumps(result.receipts), provider or None, model or None, now),
+                    )
+                    assistant_msg_id = int(cur_a.lastrowid or 0)
+                    await conn.commit()
 
-            return {
-                "reply_html": reply_html,
-                "receipts": result.receipts,
-                "chat_remaining": remaining,
-                "provider": provider,
-                "model": model,
-            }
+                logger.info(
+                    "Chat turn user_id=%s provider=%s model=%s elapsed=%.2fs",
+                    user.id,
+                    provider or "-",
+                    model or "-",
+                    time.monotonic() - t0,
+                )
+
+                return {
+                    "reply_html": reply_html,
+                    "receipts": result.receipts,
+                    "chat_remaining": remaining,
+                    "provider": provider,
+                    "model": model,
+                    "assistant_message_id": assistant_msg_id,
+                }
+            finally:
+                self._in_flight.pop(user.id, None)
 
     async def get_history(self, user_id: int, limit: int = 40) -> list[dict[str, Any]]:
         async with self.db.connect() as conn:

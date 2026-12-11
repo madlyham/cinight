@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+import threading
 from typing import Any, Awaitable, Callable
 
 from markdown_it import MarkdownIt
@@ -180,14 +181,39 @@ def sanitize_markdown_to_html(text: str) -> str:
 
 
 class GeminiClient:
-    def __init__(self, api_key: str, model: str, fallback_model: str = "gemini-2.5-flash-lite") -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        fallback_model: str = "gemini-2.5-flash-lite",
+        timeout_seconds: float = 18.0,
+        max_attempts: int = 2,
+        client_factory: Callable[..., Any] | None = None,
+    ) -> None:
         self.api_key = api_key.strip()
         self.model = (model or "").strip()
         self.fallback_model = (fallback_model or "").strip()
+        self.timeout_seconds = max(3.0, float(timeout_seconds))
+        self.max_attempts = max(1, int(max_attempts))
+        self._client_factory = client_factory
+        self._client: Any | None = None
+        self._client_lock = threading.Lock()
 
     @property
     def is_configured(self) -> bool:
         return bool(self.api_key and self.model)
+
+    def _get_client(self, genai: Any, types: Any) -> Any:
+        if self._client is not None:
+            return self._client
+        with self._client_lock:
+            if self._client is not None:
+                return self._client
+            timeout_ms = int(self.timeout_seconds * 1000)
+            http_options = types.HttpOptions(timeout=timeout_ms)
+            factory = self._client_factory or genai.Client
+            self._client = factory(api_key=self.api_key, http_options=http_options)
+            return self._client
 
     async def run_turn(
         self,
@@ -204,7 +230,7 @@ class GeminiClient:
         from google.genai import errors as genai_errors
         from google.genai import types
 
-        client = genai.Client(api_key=self.api_key)
+        client = self._get_client(genai, types)
         tool_spec = types.Tool(
             function_declarations=[types.FunctionDeclaration(**decl) for decl in TOOL_DECLARATIONS]
         )
@@ -275,7 +301,7 @@ class GeminiClient:
         last_code: int | None = None
         last_exc: Exception | None = None
         for idx, model_name in enumerate(models_to_try):
-            max_attempts = 2 if idx == 0 else 1
+            max_attempts = self.max_attempts if idx == 0 else 1
             for attempt in range(max_attempts):
                 try:
                     return await asyncio.to_thread(

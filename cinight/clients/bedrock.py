@@ -153,8 +153,8 @@ class BedrockConverseClient:
             session = self._session_factory(**session_kwargs)
             boto_config = Config(
                 retries={"max_attempts": 5, "mode": "adaptive"},
-                connect_timeout=10,
-                read_timeout=45,
+                connect_timeout=8,
+                read_timeout=30,
             )
             self._runtime_client = session.client("bedrock-runtime", config=boto_config)
             return self._runtime_client

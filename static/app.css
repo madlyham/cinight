@@ -290,6 +290,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
   background: rgba(255, 255, 255, 0.032);
   border: 1px solid rgba(255, 255, 255, 0.055);
 }
+.msg-error {
+  border-color: rgba(255, 92, 114, 0.4);
+  background: var(--red-dim);
+  color: #ffd6dc;
+}
 .msg p { margin: 0.25rem 0; }
 .msg-model-meta {
   font-size: 0.72rem;

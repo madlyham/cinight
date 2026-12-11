@@ -156,6 +156,74 @@
     return el;
   }
 
+  function createAssistantBubble(opts) {
+    const isErr = Boolean(opts.isError || opts.provider === "system" || opts.model === "error");
+    const botDiv = document.createElement("div");
+    botDiv.className = isErr ? "msg msg-assistant msg-error" : "msg msg-assistant";
+    const providerTag =
+      opts.model && !isErr
+        ? '<div class="msg-model-meta">via ' +
+          escapeHtml(opts.provider || "ai") +
+          " · " +
+          escapeHtml(opts.model) +
+          "</div>"
+        : "";
+    botDiv.innerHTML = (opts.html || "") + buildReceiptHtml(opts.receipts) + providerTag;
+    if (opts.model && !isErr) {
+      updateModelTracker(opts.provider || "", opts.model);
+    }
+    return botDiv;
+  }
+
+  function updateQuotaLabel(remaining) {
+    const qEl = document.getElementById("chat-quota");
+    if (qEl && remaining !== undefined && remaining !== null) {
+      qEl.textContent = remaining + " msgs left today";
+    }
+  }
+
+  async function pollInFlightUntilDone(box, placeholderDiv) {
+    const lastId = Number((box && box.dataset && box.dataset.lastMessageId) || 0);
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const st = await window.cinightApi("/api/chat/status", "GET", undefined, 8000).catch(() => null);
+      if (st) {
+        updateQuotaLabel(st.chat_remaining);
+        if (!st.in_flight) {
+          const latest = st.latest_message;
+          if (latest && latest.role === "assistant" && Number(latest.id || 0) > lastId) {
+            box.dataset.lastMessageId = String(latest.id);
+            const botDiv = createAssistantBubble({
+              html: latest.html || "",
+              receipts: latest.receipts || [],
+              provider: latest.provider || "",
+              model: latest.model || "",
+              isError: latest.provider === "system" || latest.model === "error",
+            });
+            placeholderDiv.replaceWith(botDiv);
+            box.scrollTop = box.scrollHeight;
+            return true;
+          }
+          if (placeholderDiv && placeholderDiv.id === "chat-in-flight-bubble") {
+            placeholderDiv.remove();
+          }
+          return false;
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    if (placeholderDiv && placeholderDiv.id === "chat-in-flight-bubble") {
+      placeholderDiv.replaceWith(
+        createAssistantBubble({
+          html: "<p>Still waiting on the AI provider timed out — try refreshing or sending again.</p>",
+          receipts: [],
+          isError: true,
+        })
+      );
+      box.scrollTop = box.scrollHeight;
+    }
+    return false;
+  }
+
   async function drainChatQueue(box) {
     if (chatBusy) return;
     chatBusy = true;
@@ -172,31 +240,48 @@
         box.scrollTop = box.scrollHeight;
 
         try {
-          const res = await window.cinightApi("/api/chat/message", "POST", { message: item.text });
-          const botDiv = document.createElement("div");
-          botDiv.className = "msg msg-assistant";
-          const providerTag =
-            res.model
-              ? '<div class="msg-model-meta">via ' +
-                escapeHtml(res.provider || "ai") +
-                " · " +
-                escapeHtml(res.model) +
-                "</div>"
-              : "";
-          botDiv.innerHTML = (res.reply_html || "") + buildReceiptHtml(res.receipts) + providerTag;
+          const res = await window.cinightApi("/api/chat/message", "POST", { message: item.text }, 75000);
+          if (res.assistant_message_id) {
+            box.dataset.lastMessageId = String(res.assistant_message_id);
+          }
+          const botDiv = createAssistantBubble({
+            html: res.reply_html || "",
+            receipts: res.receipts || [],
+            provider: res.provider || "",
+            model: res.model || "",
+            isError: Boolean(res.is_error),
+          });
           thinkingDiv.replaceWith(botDiv);
-          if (res.model) {
-            updateModelTracker(res.provider || "", res.model);
-          }
-          const qEl = document.getElementById("chat-quota");
-          if (qEl && res.chat_remaining !== undefined) {
-            qEl.textContent = res.chat_remaining + " msgs left today";
-          }
+          updateQuotaLabel(res.chat_remaining);
         } catch (err) {
-          const errDiv = document.createElement("div");
-          errDiv.className = "msg msg-assistant";
-          errDiv.innerHTML = '<span class="badge badge-red">Error</span> ' + escapeHtml(err.message);
-          thinkingDiv.replaceWith(errDiv);
+          const st = await window.cinightApi("/api/chat/status", "GET", undefined, 5000).catch(() => null);
+          const lastId = Number((box && box.dataset && box.dataset.lastMessageId) || 0);
+          if (st && st.in_flight) {
+            thinkingDiv.id = "chat-in-flight-bubble";
+            thinkingDiv.innerHTML =
+              '<span class="typing-dots"><span></span><span></span><span></span></span>' +
+              '<span class="muted" style="margin-left:0.5rem; font-size:0.8rem;">Still working on your reply...</span>';
+            await pollInFlightUntilDone(box, thinkingDiv);
+          } else if (st && st.latest_message && st.latest_message.role === "assistant" && Number(st.latest_message.id || 0) > lastId) {
+            box.dataset.lastMessageId = String(st.latest_message.id);
+            updateQuotaLabel(st.chat_remaining);
+            thinkingDiv.replaceWith(
+              createAssistantBubble({
+                html: st.latest_message.html || "",
+                receipts: st.latest_message.receipts || [],
+                provider: st.latest_message.provider || "",
+                model: st.latest_message.model || "",
+                isError: st.latest_message.provider === "system" || st.latest_message.model === "error",
+              })
+            );
+          } else {
+            const errDiv = createAssistantBubble({
+              html: '<span class="badge badge-red">Error</span> ' + escapeHtml(err.message),
+              receipts: [],
+              isError: true,
+            });
+            thinkingDiv.replaceWith(errDiv);
+          }
         }
         box.scrollTop = box.scrollHeight;
       }
@@ -222,6 +307,19 @@
           if (form) form.requestSubmit();
         }
       });
+    }
+    const inFlightBubble = document.getElementById("chat-in-flight-bubble");
+    if (inFlightBubble && box) {
+      chatBusy = true;
+      (async () => {
+        try {
+          await pollInFlightUntilDone(box, inFlightBubble);
+        } finally {
+          chatBusy = false;
+          updateQueueBadge();
+          drainChatQueue(box);
+        }
+      })();
     }
   });
 

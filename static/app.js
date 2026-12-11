@@ -11,14 +11,28 @@
     }
   });
 
-  window.cinightApi = async function (url, method, payload) {
+  window.cinightApi = async function (url, method, payload, timeoutMs) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const ms = timeoutMs || 30000;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
     const opts = {
       method: method || "GET",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": getCsrf() },
       credentials: "same-origin",
     };
+    if (ctrl) opts.signal = ctrl.signal;
     if (payload !== undefined) opts.body = JSON.stringify(payload);
-    const res = await fetch(url, opts);
+    let res;
+    try {
+      res = await fetch(url, opts);
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("Request timed out — please wait a moment or try again.");
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     if (res.status === 401) {
       window.location.href = "/login";
       throw new Error("Authentication required");
